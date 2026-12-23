@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Updates come straight from the public releases. The app no longer looks for a GitHub sign-in on your Mac.
+
 ## 1.0.0
 
 The first official release.

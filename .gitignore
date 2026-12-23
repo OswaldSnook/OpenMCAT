@@ -2,6 +2,7 @@ node_modules/
 data/
 dist/
 python/.venv/
+python/wheels/
 web/dist/
 *.log
 .DS_Store

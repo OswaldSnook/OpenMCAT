@@ -23,6 +23,7 @@ import { codexUsage, stopCodex } from "./providers/codex.ts";
 import * as plan from "./plan.ts";
 import { PERCENTILE_SOURCE, sectionPercentile, totalPercentile } from "../content/percentiles.ts";
 import { startPhone, stopPhone } from "./phone.ts";
+import { install, openAnki, setupStatus, stopSetup } from "./setup.ts";
 
 const PORT = Number(process.env.PORT ?? 4600), DIST = join(ROOT, "web/dist"), MCP_TOKEN = uid() + uid();
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, ...(process.env.OPENMCAT_APP ? [] : ["localhost:5173"])]);
@@ -81,7 +82,6 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["DELETE", /^\/scores\/(\w+)$/, (c) => { db.query("DELETE FROM scores WHERE id=?").run(c.p[0]); emit({ type: "progress" }); return {}; }],
   ["POST", /^\/focus$/, async (c) => { const m = Math.round(+(await c.body()).minutes); if (m > 0 && m <= 240) db.query("INSERT INTO focus(minutes,ts) VALUES(?,?)").run(m, now()); emit({ type: "progress" }); return {}; }],
   ["GET", /^\/usage$/, async () => remember("usage", await codexUsage())],
-  ["POST", /^\/animations\/setup$/, async () => { const r = await visuals.setupManim(); emit({ type: "state" }); return r; }],
   ["GET", /^\/providers$/, async () => remember("providers", await Promise.all(Object.values(providers).map(async (p) => { const s = await p.status(); return { ...s, name: p.name, models: s.signedIn ? await p.models().catch(() => []) : [] }; })))],
   ["POST", /^\/providers\/(\w+)\/(login|logout)$/, async (c) => need(providers[c.p[0]])[c.p[1] as "login"]()],
   ["GET", /^\/chats$/, chat.listChats], ["GET", /^\/chats\/(\w+)$/, (c) => need(chat.getChat(c.p[0]))],
@@ -138,6 +138,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["POST", /^\/notes\/(\w+)\/(transcribe|cards)$/, (c) => { if (c.p[1] === "cards") return { added: notes.addSuggested(c.p[0]) }; notes.transcribe(c.p[0]); return {}; }],
   ["POST", /^\/images$/, async (c) => ({ url: await notes.saveImage(await (await file((await c.form()).get("file") as any)).arrayBuffer()) })],
   ["POST", /^\/phone$/, startPhone], ["DELETE", /^\/phone$/, () => { stopPhone(); return {}; }],
+  ["GET", /^\/setup$/, setupStatus], ["POST", /^\/setup\/anki\/open$/, openAnki], ["POST", /^\/setup\/(\w+)$/, (c) => install(c.p[0])],
   ["GET", /^\/visuals$/, () => ({ gallery: visuals.gallery(), mine: visuals.listVisuals() })], ["GET", /^\/visuals\/(\w+)$/, (c) => need(visuals.getVisual(c.p[0]))],
   ["DELETE", /^\/visuals\/(\w+)$/, (c) => { db.query("DELETE FROM visuals WHERE id=?").run(c.p[0]); return {}; }],
 ];
@@ -203,7 +204,7 @@ function ranged(req: Request, path: string) { // Safari needs byte ranges to pla
   if (a > b) return new Response("", { status: 416 });
   return new Response(f.slice(a, b + 1), { status: 206, headers: { ...h, "content-range": `bytes ${a}-${b}/${f.size}` } });
 }
-const quit = () => { chat.stopAll(); stopPhone(); stopCodex(); process.exit(0); };
+const quit = () => { chat.stopAll(); stopPhone(); stopCodex(); stopSetup(); process.exit(0); };
 // The Mac app holds our stdin open. When it goes away, so do we.
 if (process.env.OPENMCAT_APP) (async () => { try { for await (const _ of Bun.stdin.stream()); } catch {} quit(); })();
 process.on("SIGINT", quit); process.on("SIGTERM", quit);

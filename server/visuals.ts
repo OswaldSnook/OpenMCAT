@@ -9,18 +9,28 @@ import { cleanEnv, which } from "./providers/types.ts";
 const LIB = join(ROOT, "python"), VENV = [join(DATA, "python/.venv"), join(ROOT, "python/.venv")].find((d) => existsSync(join(d, "bin/python"))) ?? join(DATA, "python/.venv");
 const PY = join(VENV, "bin/python"), SCENES = join(ROOT, "python/scenes"), WORK = join(DATA, "render");
 mkdirSync(WORK, { recursive: true });
-export const manimReady = () => existsSync(PY) && !setup;
-let setup: Promise<void> | null = null;
+const HALF = join(VENV, "installing"), WHEELS = join(LIB, "wheels"); // HALF is there until an install has finished, so one cut off by quitting starts over
+export const manimReady = () => existsSync(PY) && !existsSync(HALF) && !setup;
+let setup: Promise<void> | null = null, setupProc: Bun.Subprocess | null = null;
+export const stopManimSetup = () => setupProc?.kill();
 export async function setupManim() {
   if (manimReady()) return { ready: true };
   const uv = [join(ROOT, "bin/uv"), which("uv")].find((x) => x && existsSync(x)); if (!uv) throw new Error("Animations need uv. Install it from docs.astral.sh/uv, then try again.");
+  // The app brings its own pycairo, because there is no ready-made one for Macs
+  const own = existsSync(WHEELS) && readdirSync(WHEELS).some((f) => /^pycairo-.*\.whl$/.test(f)) ? ["--find-links", WHEELS, "--only-binary", "pycairo"] : [];
   setup ??= (async () => {
-    mkdirSync(join(DATA, "python"), { recursive: true });
-    for (const args of [["venv", "--python", "3.13", "--allow-existing", VENV], ["pip", "install", "--python", PY, "manim[typst]==0.22.1"]]) {
-      const p = Bun.spawn([uv, ...args], { env: cleanEnv(), stdout: "ignore", stderr: "pipe" }), err = await new Response(p.stderr).text();
-      if (await p.exited) { rmSync(join(DATA, "python"), { recursive: true, force: true }); throw new Error(err.trim().split("\n").pop() || "The download failed."); }
+    mkdirSync(VENV, { recursive: true }); writeFileSync(HALF, "");
+    for (const args of [["venv", "--python", "3.13", "--allow-existing", VENV], ["pip", "install", "--python", PY, ...own, "manim[typst]==0.22.1"]]) {
+      const p = Bun.spawn([uv, ...args], { env: cleanEnv(), stdout: "ignore", stderr: "pipe" }); setupProc = p; const err = await new Response(p.stderr).text();
+      if (await p.exited) {
+        rmSync(join(DATA, "python"), { recursive: true, force: true }); console.error(err.trim().slice(-3000));
+        throw new Error(/dns|connect|timed? ?out|network|request failed|fetch/i.test(err) ? "The download was cut off. Check your internet connection, then try again." : "Manim could not be installed on this Mac. The built-in animations still work.");
+      }
     }
-  })().finally(() => { setup = null; });
+    const p = Bun.spawn([PY, "-c", "import manim"], { env: cleanEnv(), stdout: "ignore", stderr: "pipe" }), err = await new Response(p.stderr).text();
+    if (await p.exited) { console.error(err.trim().slice(-3000)); throw new Error("Manim was installed but does not start. Try again."); }
+    rmSync(HALF, { force: true });
+  })().finally(() => { setup = null; setupProc = null; });
   await setup; emit({ type: "state" }); return { ready: true };
 }
 

@@ -3,6 +3,7 @@ import { Archive, BookOpen, CalendarCheck, Check, CircleUser, Info, Keyboard, Mo
 import { api, attempt, toast, useApi, type ProviderInfo, type State } from "./api";
 import { Connect } from "./connect";
 import { Shortcuts } from "./palette";
+import { INFO, InstallBtn, SetupText, useSetup } from "./setup";
 import { native, useUpdate } from "./store";
 import { THEMES, contrast } from "./themes";
 import { Btn, Err, IconBtn, Loading, Switch, ago } from "./ui";
@@ -10,10 +11,10 @@ import { useEffect, useRef } from "react";
 
 export const DAYS = ["S", "M", "T", "W", "T", "F", "S"], DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const DayPicker = ({ value, set }: { value: string; set: (v: string) => void }) => { const on = new Set(value.split(",").filter(Boolean)); return <div className="days" role="group" aria-label="Study days">{DAYS.map((d, i) => <button type="button" key={i} aria-label={DAY_NAMES[i]} aria-pressed={on.has(String(i))} onClick={() => { on.has(String(i)) ? on.size > 1 && on.delete(String(i)) : on.add(String(i)); set([...on].sort().join(",")); }}>{d}</button>)}</div>; };
-const HOW: Record<string, [string, string]> = { chatgpt: ["Codex", "npm install -g @openai/codex"], claude: ["Claude Code", "npm install -g @anthropic-ai/claude-code"] };
+const TOOL: Record<string, "codex" | "claude"> = { chatgpt: "codex", claude: "claude" };
 export function Accounts({ providers, plain }: { providers: ProviderInfo[] | null; plain?: boolean }) {
-  const [msg, setMsg] = useState<Record<string, string>>({}), login = async (id: string) => { const r = await attempt(() => api(`/providers/${id}/login`, "POST")); if (r) { setMsg({ ...msg, [id]: r.message }); toast(r.message); if (r.url) window.open(r.url, "_blank", "noopener"); } };
-  return !providers ? <Loading /> : <ul className="accounts">{providers.map((p) => <li key={p.id}><div><b>{p.name}</b><span className="dim">{!p.installed ? <>Needs {HOW[p.id][0]}, a free program. In Terminal, run <code>{HOW[p.id][1]}</code></> : p.signedIn ? `Signed in${p.plan ? `, ${p.plan[0].toUpperCase()}${p.plan.slice(1)} plan` : ""}` : p.error ?? msg[p.id] ?? "Not signed in"}</span></div>{p.installed && (p.signedIn ? plain ? <span className="ok-t"><Check size={14} />Ready</span> : <Btn title={`Also signs you out of ${HOW[p.id][0]} on this computer`} onClick={() => confirm(`This also signs you out of ${HOW[p.id][0]} on this computer. Continue?`) && attempt(() => api(`/providers/${p.id}/logout`, "POST"))}>Sign out</Btn> : <Btn kind="primary" onClick={() => login(p.id)}>Sign in</Btn>)}</li>)}</ul>;
+  const jobs = useSetup(), [msg, setMsg] = useState<Record<string, string>>({}), login = async (id: string) => { const r = await attempt(() => api(`/providers/${id}/login`, "POST")); if (r) { setMsg({ ...msg, [id]: r.message }); toast(r.message); if (r.url) window.open(r.url, "_blank", "noopener"); } };
+  return !providers ? <Loading /> : <ul className="accounts">{providers.map((p) => <li key={p.id}><div><b>{p.name}</b>{!p.installed ? <SetupText id={TOOL[p.id]} job={jobs?.[TOOL[p.id]]} /> : <span className="dim">{p.signedIn ? `Signed in${p.plan ? `, ${p.plan[0].toUpperCase()}${p.plan.slice(1)} plan` : ""}` : p.error ?? msg[p.id] ?? "Not signed in"}</span>}</div>{!p.installed ? <InstallBtn id={TOOL[p.id]} job={jobs?.[TOOL[p.id]]} primary /> : p.signedIn ? plain ? <span className="ok-t"><Check size={14} />Ready</span> : <Btn title={`Also signs you out of ${INFO[TOOL[p.id]].name} on this computer`} onClick={() => confirm(`This also signs you out of ${INFO[TOOL[p.id]].name} on this computer. Continue?`) && attempt(() => api(`/providers/${p.id}/logout`, "POST"))}>Sign out</Btn> : <Btn kind="primary" onClick={() => login(p.id)}>Sign in</Btn>}</li>)}</ul>;
 }
 const Row = ({ name, about, children }: { name: string; about?: ReactNode; children: ReactNode }) => <div className="set-row"><div><b>{name}</b>{about && <span>{about}</span>}</div>{children}</div>;
 // A tiny drawing of the app in the theme's own colors
@@ -26,6 +27,10 @@ function Backups() {
   return <><Row name="Back up now" about="A copy of your cards, reviews, answers, mistakes, notes, chats and plan is made every day and kept on this Mac. Photos are not in the copies."><Btn disabled={busy} onClick={async () => { setBusy(true); await attempt(() => api("/backups", "POST"), "Backed up."); await reload(); setBusy(false); }}>Back up</Btn></Row>
     {error && <Err retry={reload}>{error}</Err>}{!data ? !error && <Loading /> : !data.length ? <p className="dim">No backups yet. The first one is made shortly after the app opens.</p> : data.map((b) => <Row key={b.name} name={new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} about={`${b.kind}, ${(b.size / 1e6).toFixed(1)} MB, ${ago(b.at) === "now" ? "just now" : `${ago(b.at)} ago`}`}><Btn disabled={busy} onClick={() => back(b)}>Restore</Btn></Row>)}</>;
 }
+function Animations() {
+  const job = useSetup()?.animations;
+  return <Row name="3Blue1Brown-style animations" about={job?.installed ? "Ready. Ask the tutor to animate a process." : <SetupText id="animations" job={job} />}>{job?.installed ? <span className="ok-t"><Check size={14} />Installed</span> : <InstallBtn id="animations" job={job} />}</Row>;
+}
 // Shown in the Mac app only: the browser version is updated by hand
 function Updates() {
   const u = useUpdate(); useEffect(() => native("update"), []); if (!u) return null;
@@ -34,7 +39,7 @@ function Updates() {
     {u.state !== "off" && <Row name="Update automatically" about="Downloads new versions in the background and installs them when you quit. Your study data stays as it is."><Switch label="Update automatically" on={u.auto} set={(on) => native("update", { do: "auto", on })} /></Row>}</>;
 }
 export function Settings({ s, providers, at, onClose }: { s: State; providers: ProviderInfo[] | null; at: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null), [sec, setSec] = useState(at), [q, setQ] = useState(""), [busy, setBusy] = useState(false), v = s.settings;
+  const ref = useRef<HTMLDialogElement>(null), [sec, setSec] = useState(at), [q, setQ] = useState(""), v = s.settings;
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []); useEffect(() => setSec(at), [at]);
   const save = (x: Record<string, string>) => attempt(() => api("/settings", "POST", x)), replan = async (x: Record<string, string>) => { await save(x); await attempt(() => api("/plan", "POST"), "Plan updated."); }, list = SECTIONS.filter((x) => !q || `${x[1]} ${x[3]}`.toLowerCase().includes(q.toLowerCase())), dark = document.documentElement.dataset.theme === "dark", cur = list.some((x) => x[0] === sec) ? sec : list[0]?.[0];
   const theme = THEMES.find((t) => t.id === v.look) ?? THEMES[0];
@@ -49,7 +54,7 @@ export function Settings({ s, providers, at, onClose }: { s: State; providers: P
       <h3>Theme</h3><div className="themes">{THEMES.map((t) => { const c = dark ? t.dark : t.light, on = theme.id === t.id; return <button type="button" key={t.id} aria-pressed={on} onClick={() => save({ look: t.id })}><i style={{ background: c[0], borderColor: contrast(c[0], theme[dark ? "dark" : "light"][2]) < 1.2 ? "var(--line2)" : "transparent" }}><u style={{ background: c[5] }} /></i>{t.name}{on && <Check size={14} />}</button>; })}</div></>,
     tutor: <><Row name="Let the tutor read OpenStax textbooks" about="Off by default. OpenStax says its books may not be fed into generative AI products without permission, but allows AI-assisted personal, noncommercial study. If you turn this on, check that your AI account does not use chats for training. With it off, the tutor still points you to the right section and uses Wikipedia as reference."><Switch label="Let the tutor read OpenStax textbooks" on={v.share_openstax === "1"} set={(b) => save({ share_openstax: b ? "1" : "0" })} /></Row>
       <Row name="Read handwriting with" about="Used when you photograph notes."><select aria-label="Read handwriting with" value={v.provider ?? ""} onChange={(e) => save({ provider: e.target.value })}><option value="">Whichever is signed in</option><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select></Row></>,
-    animations: <Row name="3Blue1Brown-style animations" about={s.manim ? "Ready. Ask the tutor to animate a process." : "Diagrams, models and the built-in animations work now. To let the tutor write new ones, install Manim, a free download of about 300 MB."}>{s.manim ? <span className="ok-t"><Check size={14} />Installed</span> : <Btn disabled={busy} onClick={async () => { setBusy(true); await attempt(() => api("/animations/setup", "POST"), "Animations are ready."); setBusy(false); }}>{busy ? "Installing…" : "Install"}</Btn>}</Row>,
+    animations: <Animations />,
     keys: <Shortcuts />,
     about: <div className="about"><Updates /><p>OpenMCAT is a study app that keeps everything on your Mac. It is not affiliated with the AAMC, UWorld, Anki, OpenAI or Anthropic.</p><p>Textbooks by OpenStax, Rice University, CC BY-NC-SA 4.0. Articles by Wikipedia contributors, CC BY-SA 4.0. Animations use Manim, the library started by 3Blue1Brown.</p><p>The interface follows the design of <a href="https://github.com/openchamber/openchamber" target="_blank" rel="noreferrer">OpenChamber</a>, MIT License, Copyright 2025 Bohdan Triapitsyn.</p></div>,
   };

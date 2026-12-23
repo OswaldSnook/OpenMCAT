@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Install buttons for Codex, Claude Code, Anki and custom animations, in the introduction and in Settings. No Terminal needed.
+- Installing Anki also adds AnkiConnect, the add-on that syncing needs.
+- Custom animations now install on Macs without developer tools. Before, they failed there.
+
 ## 1.0.2
 
 Your work is safer.

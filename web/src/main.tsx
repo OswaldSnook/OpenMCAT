@@ -89,7 +89,7 @@ function App() {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && layout().drawer && !e.defaultPrevented) return toggleSide(); if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || layout().exam) return; const a = ({ j: "new", n: "new", k: "palette", b: "sidebar", "\\": "work", ",": "settings", "/": "keys" } as any)[e.key] ?? (/^[1-8]$/.test(e.key) ? `tool${+e.key - 1}` : null); if (a) { e.preventDefault(); run.current(a); } };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
   }, []);
-  useEvents((e) => { if (e.type === "chat" && e.event === "done" && document.hidden) native("done"); });
+  useEvents((e) => { if (e.type === "setup" && e.say) toast(e.say, e.bad); if (e.type === "chat" && e.event === "done" && document.hidden) native("done"); });
   if (error && !s) return <Err retry={reload}>{error}</Err>; if (!s) return null;
   const chat = chats?.find((c) => c.id === l.chat);
   if (l.exam) return <><Exam key={l.exam} id={l.exam} s={s} />{toastList(toasts)}</>;

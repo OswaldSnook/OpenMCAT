@@ -13,14 +13,15 @@ echo "3/4 Installing Manim (the 3Blue1Brown animation library)"
 if [ -x python/.venv/bin/manim ]; then echo "  already installed"
 elif ! command -v uv >/dev/null; then echo "  skipped: install uv (https://docs.astral.sh/uv) and run this again to get animations"; SKIP=1
 else
-  if command -v brew >/dev/null; then for p in cairo pkgconf; do brew list "$p" >/dev/null 2>&1 || { echo "  Manim needs $p. Run: brew install cairo pkgconf"; echo "  Then run this again."; exit 1; }; done; fi
+  if command -v brew >/dev/null; then for p in pkgconf; do brew list "$p" >/dev/null 2>&1 || { echo "  Animations need $p. Run: brew install pkgconf"; echo "  Then run this again."; exit 1; }; done; fi
   uv venv -q --python 3.13 python/.venv
-  uv pip install -q --python python/.venv/bin/python 'manim[typst]==0.22.1'
+  bash scripts/build-pycairo.sh >/dev/null
+  uv pip install -q --python python/.venv/bin/python --find-links python/wheels --only-binary pycairo 'manim[typst]==0.22.1'
 fi
 
 echo "4/4 Rendering built-in animations"
 [ -n "$SKIP" ] && echo "  skipped" || bun scripts/render-gallery.ts
 
-echo; command -v codex >/dev/null || echo "For ChatGPT: npm install -g @openai/codex"
-command -v claude >/dev/null || echo "For Claude: npm install -g @anthropic-ai/claude-code"
+echo; command -v codex >/dev/null || echo "For ChatGPT, install Codex in the app: Settings, Accounts"
+command -v claude >/dev/null || echo "For Claude, install Claude Code in the app: Settings, Accounts"
 echo "Done. Build the Mac app: bun run build:mac   Or use a browser: bun start, then open http://localhost:4600"

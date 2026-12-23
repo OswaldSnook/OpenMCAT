@@ -15,10 +15,11 @@ interface() { bunx vite build web --logLevel error; cp -R web/dist "$C/Resources
 server() { bun build --compile --minify --external @aws-sdk/client-s3 server/index.ts --outfile "$C/MacOS/openmcat-server"; }
 library() { bun scripts/make-seed.ts data "$C/Resources/seed"; }
 window() { swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" ${SWIFT_FLAGS:-} mac/main.swift mac/update.swift -o "$C/MacOS/OpenMCAT"; }
+pycairo() { bash scripts/build-pycairo.sh; cp -R python/wheels "$C/Resources/python/wheels"; } # Lets animations install on any Mac
 icon() { I="$LOG/OpenMCAT.iconset"; mkdir -p "$I"; swiftc mac/icon.swift -o "$LOG/draw"; "$LOG/draw" web/public/icon.svg "$I"; iconutil -c icns "$I" -o "$C/Resources/OpenMCAT.icns"; }
-for n in interface server library window icon; do job $n $n; done
+UV=$(command -v uv || true); for n in interface server library window icon ${UV:+pycairo}; do job $n $n; done
 cp python/omc.py "$C/Resources/python/"; mkdir -p "$C/Resources/python/scenes"; cp python/scenes/*.py "$C/Resources/python/scenes/"
-UV=$(command -v uv || true); [ -n "$UV" ] && cp -L "$UV" "$C/Resources/bin/uv"
+[ -n "$UV" ] && cp -L "$UV" "$C/Resources/bin/uv"
 BAD=; for j in "${JOBS[@]}"; do wait "${j#*:}" || { BAD=1; echo "Failed: ${j%%:*}"; cat "$LOG/${j%%:*}"; }; done
 [ -z "$BAD" ] || exit 1
 cat "$LOG/library"

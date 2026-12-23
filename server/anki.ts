@@ -8,6 +8,7 @@ import { createEmptyCard } from "ts-fsrs";
 import { EXPORTS, IMAGES, db, now } from "./db.ts";
 import type { CardRow } from "./cards.ts";
 import { matchCategory } from "./mistakes.ts";
+import { tex } from "../web/src/tex.ts";
 
 // ---------- text conversion ----------
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -15,7 +16,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function mdToAnki(md: string): string {
   const hold: string[] = [];
   const keep = (h: string) => `\u0001${hold.push(h) - 1}\u0001`;
-  let s = md
+  let s = tex(md)
     .replace(/```smiles\n([\s\S]*?)\n```/g, (_, x) => keep(`<code>SMILES: ${esc(x)}</code>`))
     .replace(/```\w*\n([\s\S]*?)\n```/g, (_, x) => keep(`<pre>${esc(x)}</pre>`))
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, x) => keep(`\\[${esc(x)}\\]`))

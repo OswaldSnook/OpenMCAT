@@ -14,6 +14,9 @@ export function Quiz({ id, s, inline }: { id: string; s: State; inline?: boolean
   useEffect(() => { if (data && i == null) { const n = data.questions.findIndex((q: any) => !data.attempts.some((a: any) => a.question_id === q.id)); setI(n < 0 ? data.questions.length : n); } }, [data]);
   useEffect(() => { setPick(null); setUnsure(false); t0.current = Date.now(); }, [i]);
   useEvents((e) => { if (e.type === "progress" && !busy) reload(); });
+  // Checking an answer switches its button off, and the keyboard with it. Take it back, so Enter and A to E keep working.
+  const root = useRef<HTMLDivElement>(null), mine = useRef(!inline), answered = i != null && !!data?.attempts.some((x: any) => x.question_id === data.questions[i]?.id);
+  useEffect(() => { const e = document.activeElement as any; if (mine.current && (!e || e === document.body || e.disabled)) root.current?.focus({ preventScroll: true }); }, [i, answered]);
   if (error) return <Err retry={reload}>{error}</Err>; if (!data || i == null) return <Loading />;
   if (data.mode === "exam" && !data.finished) return <div className="quiz-done"><p>This timed block is not finished.</p><div className="row"><Btn kind="primary" onClick={() => go(`/exam/${id}`)}>Continue the block</Btn></div></div>;
   const qs = data.questions, done = data.attempts;
@@ -23,7 +26,7 @@ export function Quiz({ id, s, inline }: { id: string; s: State; inline?: boolean
   const book = q.source?.startsWith("OpenStax"); // its answer keys have a few mistakes, so the tutor should not defend one blindly
   const tutor = () => ask(`I ${a.correct ? "got this right but want to understand it better" : "got this wrong"}.\n\n${q.stem}\n\n${q.choices.map((c: string, k: number) => `${L[k]}. ${c}`).join("\n")}\n\nI chose ${a.choice == null ? "nothing" : L[a.choice]}. ${book ? `The textbook’s answer key says ${L[q.answer]}. Check that first, because a few of its keys are wrong. If it is right, help me see` : `The answer is ${L[q.answer]}. Help me see`} where my reasoning went wrong.`);
   const key = (e: React.KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target as any).tagName)) return; const k = e.key.toLowerCase(), n = "abcde".indexOf(k); if (n >= 0 && k.length === 1 && n < q.choices.length && !a) { e.preventDefault(); setPick(n); } else if (k === "u" && !a) setUnsure(!unsure); else if (e.key === "Enter" && !(e.target as HTMLElement).closest(".row,.q-foot")) { e.preventDefault(); a ? setI(i + 1) : submit(); } };
-  return <div className={`quiz ${P ? "with-passage" : ""} ${inline ? "inline" : ""}`} tabIndex={-1} onKeyDown={key}>
+  return <div className={`quiz ${P ? "with-passage" : ""} ${inline ? "inline" : ""}`} ref={root} tabIndex={-1} onKeyDown={key} onFocus={() => { mine.current = true; }} onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) mine.current = false; }}>
     {P && <Passage p={P} />}
     <div className="q"><div className="q-top"><span>Question {i + 1} of {qs.length}</span><Topic s={s} id={q.category} full /></div><Md className="stem">{q.stem}</Md>
       <div role="radiogroup" aria-label="Answers" className="choices">{q.choices.map((c: string, k: number) => { const st = a ? (k === q.answer ? "right" : k === a.choice ? "wrong" : "off") : pick === k ? "on" : ""; return <button type="button" key={k} role="radio" aria-checked={a ? a.choice === k : pick === k} disabled={!!a} className={`choice ${st}`} onClick={() => setPick(k)} onDoubleClick={submit}><b>{st === "right" ? <Check size={14} /> : st === "wrong" ? <X size={14} /> : L[k]}</b><Md>{c}</Md></button>; })}</div>

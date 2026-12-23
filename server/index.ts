@@ -96,7 +96,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["GET", /^\/library\/(\d+)$/, (c) => need(lib.getSection(+c.p[0]))],
   ["GET", /^\/reference$/, () => ({ equations: EQUATIONS, aminoAcids: AMINO_ACIDS })],
   ["GET", /^\/decks$/, cards.listDecks],
-  ["PATCH", /^\/decks$/, async (c) => { const b = await c.body(); db.query("UPDATE decks SET active=? WHERE name=?").run(b.active ? 1 : 0, b.name); return {}; }],
+  ["PATCH", /^\/decks$/, async (c) => { const b = await c.body(); db.query("UPDATE decks SET active=? WHERE name=?").run(b.active ? 1 : 0, String(b.name ?? "")); return {}; }],
   ["DELETE", /^\/decks$/, async (c) => { const { name } = await c.body(); db.transaction(() => { db.query("DELETE FROM cards WHERE deck=?").run(name); db.query("DELETE FROM decks WHERE name=?").run(name); })(); return {}; }],
   ["GET", /^\/cards$/, (c) => db.query("SELECT id,deck,front,back,type,category,due,state,suspended FROM cards WHERE deck=? AND (front LIKE ? OR back LIKE ?) ORDER BY id LIMIT 500").all(c.url.searchParams.get("deck") ?? "", ...Array(2).fill(`%${c.url.searchParams.get("q") ?? ""}%`))],
   ["GET", /^\/cards\/next$/, (c) => cards.nextCard(c.url.searchParams.get("deck") || null)],

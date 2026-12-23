@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { go } from "./api";
-import { tex } from "./tex";
+import { fix, tex } from "./tex";
 
 export function Smiles({ code }: { code: string }) {
   const ref = useRef<SVGSVGElement>(null), [bad, setBad] = useState(false);
@@ -26,8 +26,6 @@ let katex: any = null, loading: Promise<void> | null = null; const subs = new Se
 export const loadMath = () => (loading ??= Promise.all([import("rehype-katex"), import("katex/dist/katex.min.css")]).then(([m]) => { katex = m.default; subs.forEach((f) => f()); }));
 const useMath = (need: boolean) => { const k = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => katex); useEffect(() => { if (need) loadMath(); }, [need]); return k; };
 
-// Some models write \( \) and \[ \]; remark-math reads only dollar signs
-const fix = (s: string) => s.replace(/\\\[([\s\S]*?)\\\]/g, (_, x) => `\n$$\n${x}\n$$\n`).replace(/\\\(([\s\S]*?)\\\)/g, (_, x) => `$${x}$`).replace(/^(\s*>?\s*)\$\$([^\n]+?)\$\$\s*$/gm, "$1$$$$\n$1$2\n$1$$$$");
 // Cuts an answer into paragraphs, lists, tables and so on. While text streams in, only the last piece is redrawn.
 export function pieces(s: string): string[] {
   const out: string[] = []; let cur: string[] = [], fence = "", math = false, gap = false, list = false; const item = /^\s{0,3}([-*+]|\d{1,9}[.)])\s/;

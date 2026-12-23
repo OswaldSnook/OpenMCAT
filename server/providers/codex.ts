@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { DATA } from "../db.ts";
 import { emit } from "../bus.ts";
-import { cleanEnv, lines, which, type ModelInfo, type Provider, type Status, type Turn } from "./types.ts";
+import { cleanEnv, lines, patience, which, type ModelInfo, type Provider, type Status, type Turn } from "./types.ts";
 
 const CWD = join(DATA, "agent"); mkdirSync(CWD, { recursive: true });
 let proc: Subprocess<"pipe", "pipe", "ignore"> | null = null, nextId = 1, ready: Promise<void> | null = null;
@@ -33,7 +33,8 @@ function start(): Promise<void> {
   };
   (async () => { try { for await (const l of lines(p.stdout)) { try { handle(JSON.parse(l)); } catch {} } } finally { died("The ChatGPT connection closed. Try again."); } })();
   ready = new Promise<void>((ok, no) => {
-    const id = nextId++; pending.set(id, { ok: () => { send({ method: "initialized" }); ok(); }, no });
+    const id = nextId++, t = setTimeout(() => { died("ChatGPT did not start. Try again, or restart OpenMCAT."); p.kill(); }, patience.start);
+    pending.set(id, { ok: () => { clearTimeout(t); send({ method: "initialized" }); ok(); }, no: (e) => { clearTimeout(t); no(e); } });
     send({ id, method: "initialize", params: { clientInfo: { name: "openmcat", title: "OpenMCAT", version: "0.1.0" } } });
   });
   return ready;
@@ -67,7 +68,7 @@ async function turn(threadId: string, input: any[], extra: any, on: (m: string, 
   let turnId = "";
   await new Promise<void>((ok, no) => {
     let limit: Timer | undefined;
-    const stop = () => { if (turnId) rpc("turn/interrupt", { threadId, turnId }).catch(() => {}); limit ??= setTimeout(() => { loaded.delete(threadId); done(); }, 5000); }; // do not wait for ever for ChatGPT to confirm
+    const stop = () => { if (turnId) rpc("turn/interrupt", { threadId, turnId }).catch(() => {}); limit ??= setTimeout(() => { loaded.delete(threadId); done(); }, patience.stop); }; // do not wait for ever for ChatGPT to confirm
     signal?.addEventListener("abort", stop);
     const done = (e?: Error) => { clearTimeout(limit); listeners.delete(threadId); signal?.removeEventListener("abort", stop); e ? no(e) : ok(); };
     listeners.set(threadId, (m, p) => {

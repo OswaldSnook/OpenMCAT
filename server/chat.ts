@@ -1,6 +1,7 @@
 import { db, getMeta, isoDay, now, uid } from "./db.ts";
 import { CATEGORIES } from "../content/outline.ts";
 import { providers } from "./providers/index.ts";
+import { patience } from "./providers/types.ts";
 import { emit } from "./bus.ts";
 import { imagePath } from "./notes.ts";
 
@@ -77,6 +78,7 @@ export function sendMessage(o: { chatId?: string; text: string; images?: string[
   const run = { id: uid(), parts: [] as Part[], abort: new AbortController(), save: () => { saved = now(); db.query("UPDATE messages SET parts=? WHERE id=?").run(JSON.stringify(run.parts), run.id); } }; let saved = 0;
   add.run(run.id, id, "assistant", "[]", t + 1);
   running.set(id, run);
+  let over = false; // a provider that was stopped but did not listen may still send something
   const push = (e: any) => emit({ type: "chat", chat: id, message: run.id, ...e });
   (async () => {
     emit({ type: "chats" });
@@ -84,16 +86,20 @@ export function sendMessage(o: { chatId?: string; text: string; images?: string[
     try {
       const go = (ext: string | null) => p.run({ chatId: id, extId: ext, model: o.model || null, effort: o.effort || null, system: system(mode), text: compose(!!ext) || "Look at this photo.", images: paths, mcpUrl: mcpUrl(id), signal: run.abort.signal, onExt: setExt,
         on: (e) => {
-          if (e.type === "text") { const l = run.parts[run.parts.length - 1]; if (l?.type === "text") l.text += e.text; else run.parts.push({ type: "text", text: e.text.trimStart() }); push({ event: "text", text: e.text }); if (now() - saved > 2000) run.save(); }
+          if (over) return;
+          if (e.type === "text") { let l = run.parts[run.parts.length - 1] as any; if (l?.type !== "text") run.parts.push((l = { type: "text", text: "" } as Part)); const at = l.text.length, text = at ? e.text : e.text.trimStart(); l.text += text; push({ event: "text", text, n: run.parts.length - 1, at }); /* where it belongs, so the page can tell when it missed some */ if (now() - saved > 2000) run.save(); }
           else if (e.type === "thinking") push({ event: "thinking" });
           else { const x = run.parts.find((q) => q.type === "tool" && q.id === e.id) as any; if (x) x.status = e.status; else run.parts.push({ type: "tool", id: e.id, name: e.name, status: e.status, input: slim(e.input) }); run.save(); push({ event: "parts", parts: run.parts }); }
         } });
       // AI programs forget old sessions. Start a new one and hand the conversation over.
-      await go(ext).catch((e: any) => { if (ext && !run.parts.length && !run.abort.signal.aborted && /no (conversation|session|thread|rollout) found|(conversation|session|thread) not found|session expired/i.test(e.message)) return go(null); throw e; });
+      const answer = go(ext).catch((e: any) => { if (ext && !run.parts.length && !run.abort.signal.aborted && /no (conversation|session|thread|rollout) found|(conversation|session|thread) not found|session expired/i.test(e.message)) return go(null); throw e; });
+      // Stop always stops, even while the program is still starting or has frozen
+      let wait: any; const stopped = new Promise<void>((ok) => run.abort.signal.addEventListener("abort", () => { wait = setTimeout(ok, patience.stop + 1000); }, { once: true }));
+      await Promise.race([answer, stopped]).finally(() => clearTimeout(wait)); answer.catch(() => {});
       if (run.abort.signal.aborted) run.parts.push({ type: "error", text: "Stopped." });
       else if (!run.parts.length) run.parts.push({ type: "error", text: "No answer came back. Try again." });
     } catch (e: any) { run.parts.push({ type: "error", text: e.message ?? String(e) }); }
-    for (const q of run.parts) if (q.type === "tool" && q.status === "running") q.status = "failed";
+    over = true; for (const q of run.parts) if (q.type === "tool" && q.status === "running") q.status = "failed";
     const meta = { provider: o.provider, model: o.model ?? null, effort: o.effort || null, mode, ms: now() - t };
     run.save(); db.query("UPDATE messages SET meta=? WHERE id=?").run(JSON.stringify(meta), run.id); db.query("UPDATE chats SET updated=? WHERE id=?").run(now(), id);
     running.delete(id);

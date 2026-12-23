@@ -8,6 +8,7 @@ export type Turn = {
   chatId: string; extId: string | null; model: string | null; effort: string | null; system: string; text: string; images: string[]; mcpUrl: string;
   on: (e: Event) => void; onExt: (id: string) => void; signal: AbortSignal;
 };
+export const patience = { start: 30000, stop: 5000 }; // how long an AI program may take to say hello, and to confirm a stop
 export interface Provider {
   id: "chatgpt" | "claude"; name: string;
   status(fresh?: boolean): Promise<Status>;

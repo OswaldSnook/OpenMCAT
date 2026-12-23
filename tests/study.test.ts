@@ -52,6 +52,17 @@ test("workbook: edits, new rows and removed rows in Excel come back; app edits w
   expect(by(a.id)?.why).toBe("Mixed up terms"); expect(by(b.id)).toBeUndefined(); expect(by(c.id)?.why).toBe("from app"); expect(all.some((x) => x.question === "Typed in Excel")).toBe(true);
 });
 
+test("workbook: formulas are readable in Excel, and the app keeps the original", async () => {
+  const q = "What is the oxidation number of C in HCO$_{3}$$^{-}$ or C$_{6}$H$_{12}$O$_{6}$? It is \\_\\_\\_.", a = M.logMistake({ question: q, my_answer: "$K_m$", correct_answer: "*E. coli*", why: "2 * 3 * 4" }) as any; await M.flushBook();
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(M.bookPath()); const ws = wb.getWorksheet("Mistakes")!, col = (n: string) => { let i = 0; ws.getRow(1).eachCell((x, k) => { if (x.value === n) i = k; }); return i; };
+  let row = 0; ws.eachRow((r, k) => { if (r.getCell(col("ID (keep)")).value === a.id) row = k; }); const cell = (n: string) => ws.getCell(row, col(n));
+  expect([cell("Question").value, cell("My answer").value, cell("Correct answer").value, cell("Why I missed it").value]).toEqual(["What is the oxidation number of C in HCO₃⁻ or C₆H₁₂O₆? It is ___.", "Km", "E. coli", "2 * 3 * 4"]);
+  cell("What to do next time").value = "Count charges"; cell("My answer").value = "Vmax";
+  await Bun.sleep(20); await wb.xlsx.writeFile(M.bookPath()); await M.flushBook();
+  expect(M.listMistakes().find((x) => x.id === a.id)).toMatchObject({ question: q, my_answer: "Vmax", correct_answer: "*E. coli*", fix: "Count charges" });
+  await M.importMistakes(new TextEncoder().encode(await M.mistakesCsv()).buffer as ArrayBuffer, "back.csv"); expect(M.listMistakes().find((x) => x.id === a.id)!.question).toBe(q);
+});
+
 test("workbook: text cleared in Excel stays cleared, and a cell that cannot be read changes nothing", async () => {
   const a = M.logMistake({ question: "Clear", why: "old reason", fix: "keep this" }) as any; await M.flushBook();
   const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(M.bookPath()); const ws = wb.getWorksheet("Mistakes")!, col = (n: string) => { let i = 0; ws.getRow(1).eachCell((x, k) => { if (x.value === n) i = k; }); return i; };
@@ -99,7 +110,14 @@ class A(Scene):
   const r = await V.run("sandboxtest", code); expect(r.error).toContain(Array(8).fill("blocked").join(",")); expect(existsSync(out)).toBe(false);
 }, 60000);
 
-test("textbook formulas that the typesetter used to reject", () => {
+test("textbook formulas that the typesetter used to reject", async () => {
   for (const f of ["\\begin{array}{l}\\\\[{\\text{NO}}_{2}]=1\\end{array}", "\\overset{^}{H}\\psi"]) { expect(() => katex.renderToString(f)).toThrow(); expect(() => katex.renderToString(tex(f))).not.toThrow(); }
   expect(tex("a\\\\[4pt]b")).toBe("a\\\\[4pt]b"); expect(tex("costs \\$5")).toBe("costs \\$5");
+  // Ions: two formulas side by side are one, on the page, in Anki and in the spreadsheet
+  const { fix } = await import("../web/src/tex.ts"), { excerpt, plain } = await import("../web/src/plain.ts"), A = await import("../server/anki.ts");
+  const card = A.ankiToMd("HCO<sub>3</sub><sup>-</sup> buffers H<sup>+</sup>", (f) => f); expect(tex(card)).toBe("HCO$_{\\text{3}}{}^{\\text{-}}$ buffers H$^{\\text{+}}$"); expect(plain(card)).toBe("HCO₃⁻ buffers H⁺");
+  expect(A.mdToAnki("HCO$_{3}$$^{-}$ and SO$_{4}$$^{2-}$")).toBe("HCO\\(_{3}{}^{-}\\) and SO\\(_{4}{}^{2-}\\)");
+  expect(tex("$$a=1$$ and $x$$y$ and\n$$\nb\n$$")).toBe("$$a=1$$ and $x{}y$ and\n$$\nb\n$$"); expect(tex("from $40,000 a year to $75,000")).toBe("from \\$40,000 a year to \\$75,000"); expect(tex("$1.0 mm Hg=133$")).toBe("$1.0 mm Hg=133$");
+  expect(fix("\\[Ne\\]3s and rate = k\\[O$_{3}$\\]")).toBe("\\[Ne\\]3s and rate = k\\[O$_{3}$\\]"); expect(fix("\\[x^2\\]")).toContain("$$\nx^2\n$$"); expect(fix("so \\(x\\) is")).toBe("so $x$ is");
+  expect(plain("$K_m = \\frac{V_{max}}{2}$, $1.0 \\times 10^{-7}$ M, $E^\\circ$, \\_\\_, 19$^{\\text{th}}$")).toBe("Km = Vmax/2, 1.0 × 10⁻⁷ M, E°, __, 19th"); expect(plain("2 * 3 costs $5, a_b")).toBe("2 * 3 costs $5, a_b"); expect(excerpt("…{3}$ ions bind H$^{+}$ ")).toBe("… ions bind H⁺");
 });

@@ -7,13 +7,14 @@ import { Anki, Sheets, UWorld } from "./connect";
 import { Quiz } from "./quiz";
 import { MODELS } from "./models";
 import { Film } from "./visual";
+import { excerpt } from "./plain";
 import { Btn, Dialog, Empty, Err, IconBtn, Loading, Page, Sure, Switch, Topic, TopicOptions, ago, pickFiles, plural } from "./ui";
 
 // ---------- Library ----------
 export function Library({ s }: { s: State }) {
   const [q, setQ] = useState(""), [dq, setDq] = useState(""), { data, error, reload } = useApi<any[]>("/library"), { data: hits } = useApi<any[]>(dq ? `/library/search?q=${encodeURIComponent(dq)}` : null);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 200); return () => clearTimeout(t); }, [q]);
-  const Row = ({ r }: any) => <a href={`/library/${r.id}`} className="lib-row" onClick={(e) => { if (e.metaKey) return; e.preventDefault(); go(`/library/${r.id}`); }}><span>{r.title}{r.snippet && <small>{r.snippet.replace(/[*#$\\]/g, "")}</small>}</span><em>{r.book}</em></a>;
+  const Row = ({ r }: any) => <a href={`/library/${r.id}`} className="lib-row" onClick={(e) => { if (e.metaKey) return; e.preventDefault(); go(`/library/${r.id}`); }}><span>{r.title}{r.snippet && <small>{excerpt(r.snippet)}</small>}</span><em>{r.book}</em></a>;
   return <Page title="Library"><input className="search" type="search" placeholder="Search textbooks and articles" aria-label="Search the library" value={q} onChange={(e) => setQ(e.target.value)} />
     {error && <Err retry={reload}>{error}</Err>}
     {dq ? (hits ? (hits.length ? hits.map((h) => <Row key={h.id} r={h} />) : <Empty>Nothing found for “{dq}”.</Empty>) : <Loading />) : <>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.6
+
+- Ions such as HCO3- show properly in the textbooks, on imported Anki cards and in questions. They used to show as raw code.
+- Electron configurations and concentrations stay on one line in the chemistry chapters.
+- Questions in the mistakes spreadsheet are readable text, not code.
+- A whole quiz can be done from the keyboard. Enter and A to E used to stop working after the first answer.
+- Stop always stops an answer, and the app no longer waits forever if ChatGPT does not start.
+- Words no longer go missing while an answer is being written.
+
 ## 1.0.5
 
 - A badly formed quiz or diagram from the AI can no longer blank the window. What the tutor sends is checked first, and if one part still cannot be shown, only that part says so.

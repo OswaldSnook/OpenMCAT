@@ -5,6 +5,7 @@ import { existsSync, renameSync, statSync, watch } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DATA, db, ftsQuery, getMeta, isoDay, now, setMeta, uid } from "./db.ts";
 import { CATEGORIES, SECTIONS, categoryById, sectionOf } from "../content/outline.ts";
+import { plain } from "../web/src/plain.ts";
 
 export const REASONS = ["Content gap", "Misread question", "Reasoning error", "Calculation", "Ran out of time", "Second-guessed", "Guess"];
 export const STATUSES = ["Open", "Reviewing", "Fixed"];
@@ -49,6 +50,10 @@ export const deleteMistake = (id: string) => { db.query("DELETE FROM mistakes WH
 
 // ---------- workbook ----------
 const COLS: [string, string, number][] = [["date", "Date", 12], ["section", "Section", 13], ["category", "Topic", 34], ["source", "Source", 22], ["question", "Question", 52], ["my_answer", "My answer", 26], ["correct_answer", "Correct answer", 26], ["reason", "Reason", 18], ["why", "Why I missed it", 40], ["fix", "What to do next time", 40], ["status", "Status", 12], ["id", "ID (keep)", 20]];
+// A spreadsheet cannot draw formulas, so these go in as readable text. Coming back unchanged, they leave the original alone.
+const READABLE = ["question", "my_answer", "correct_answer"] as const;
+const readable = (m: Mistake) => ({ ...m, ...Object.fromEntries(READABLE.map((k) => [k, plain(m[k] ?? "")])) });
+const unchanged = (r: Partial<Mistake>, cur: Mistake) => { const o = { ...r }; for (const k of READABLE) if (o[k] !== undefined && o[k] === plain(cur[k] ?? "").trim()) delete o[k]; return o; };
 export const bookPath = () => getMeta("workbook") || join(DATA, "OpenMCAT Mistakes.xlsx");
 const catLabel = (c: string | null) => (c && categoryById[c] ? (c === "CARS" ? "CARS" : `${c} ${categoryById[c].title}`) : "");
 
@@ -57,7 +62,7 @@ export async function buildWorkbook() {
   const ws = wb.addWorksheet("Mistakes", { views: [{ state: "frozen", ySplit: 1 }] });
   ws.columns = COLS.map(([key, header, width]) => ({ key, header, width }));
   const rows = listMistakes();
-  for (const m of rows) ws.addRow({ ...m, section: SECTIONS.find((s) => s.id === sectionOf(m.category))?.short ?? "", category: catLabel(m.category) });
+  for (const m of rows) ws.addRow({ ...readable(m), section: SECTIONS.find((s) => s.id === sectionOf(m.category))?.short ?? "", category: catLabel(m.category) });
   ws.getRow(1).font = { bold: true };
   ws.autoFilter = { from: "A1", to: "L1" };
   ws.eachRow((r, i) => { if (i > 1) r.alignment = { wrapText: true, vertical: "top" }; });
@@ -122,7 +127,7 @@ async function pull(p: string) {
       if (r.id) seen.add(r.id);
       if (cur) {
         if (cur.updated > since) continue; // changed in the app since the last write: the app wins
-        const c = clean(r);
+        const c = clean(unchanged(r, cur));
         if (Object.entries(c).some(([k, v]) => (cur as any)[k] !== v && !((cur as any)[k] == null && !v))) patch(cur.id, c);
       } else if ((r.question || r.why) && !(r.id && known.has(r.id))) seen.add(insert(r).id);
     }
@@ -222,7 +227,7 @@ export async function importMistakes(buf: ArrayBuffer, name: string, chosen?: Re
       const origin = sheet ? `${sheet}#${hash([r.question, r.source, r.date].join("|"))}` : null, h = hash(JSON.stringify(r));
       const same = ((r.id && db.query("SELECT id,origin_hash FROM mistakes WHERE id=?").get(r.id)) || (origin && db.query("SELECT id,origin_hash FROM mistakes WHERE origin=?").get(origin)) || (r.question && db.query("SELECT id,origin_hash FROM mistakes WHERE question=? AND source=? AND my_answer=?").get(r.question, r.source ?? "", r.my_answer ?? ""))) as any;
       if (same?.origin_hash === h) continue;
-      const id = same ? (patch(same.id, r), updated++, same.id) : (added++, insert({ ...r, id: undefined }).id);
+      const id = same ? (patch(same.id, unchanged(r, db.query("SELECT * FROM mistakes WHERE id=?").get(same.id) as Mistake)), updated++, same.id) : (added++, insert({ ...r, id: undefined }).id);
       if (origin) db.query("UPDATE mistakes SET origin=?,origin_hash=? WHERE id=?").run(origin, h, id);
     }
   })();

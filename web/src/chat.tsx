@@ -149,13 +149,22 @@ export function Session({ id, row, s, providers, today, hidden }: { id: string |
   useEffect(() => { if (data) { setMsgs(data.messages); setRunning(data.running); markSeen(id!); } }, [data]);
   useEffect(() => { const o = new ResizeObserver(([e]) => setW(e.contentRect.width)); o.observe(root.current!); return () => o.disconnect(); }, []);
   // Words arrive faster than the screen refreshes: gather them and draw once per frame
-  const buf = useRef(""), frame = useRef(0), who = useRef("");
-  const pour = () => { cancelAnimationFrame(frame.current); frame.current = 0; const t = buf.current, m1 = who.current; buf.current = ""; if (t) setMsgs((ms) => ms.map((m) => { if (m.id !== m1) return m; const p = [...m.parts], x = p[p.length - 1]; if (x?.type === "text") p[p.length - 1] = { ...x, text: x.text + t }; else p.push({ type: "text", text: t.trimStart() }); return { ...m, parts: p }; })); };
+  const buf = useRef<{ id: string; n: number; at: number; text: string } | null>(null), frame = useRef(0), asking = useRef(false);
+  const again = () => { if (!asking.current) { asking.current = true; reload().finally(() => { asking.current = false; }); } };
+  const pour = () => {
+    cancelAnimationFrame(frame.current); frame.current = 0; const b = buf.current; buf.current = null; if (!b) return;
+    setMsgs((ms) => ms.map((m) => {
+      if (m.id !== b.id) return m; const x = m.parts[b.n], have = x?.text?.length ?? 0;
+      if (b.n > m.parts.length || have < b.at) { queueMicrotask(again); return m; } // some words went by while this chat was loading
+      if (have >= b.at + b.text.length) return m; // the loaded copy already had these
+      const p = [...m.parts]; p[b.n] = { type: "text", text: (x?.text ?? "").slice(0, b.at) + b.text }; return { ...m, parts: p };
+    }));
+  };
   useEvents((e) => {
     if (!id || e.type !== "chat" || e.chat !== id) return; if (thinking !== (e.event === "thinking")) setThinking(e.event === "thinking");
-    if (!msgs.some((m) => m.id === e.message)) { reload(); if (e.event !== "done") return; }
-    if (e.event === "text") { who.current = e.message; buf.current += e.text; frame.current ||= document.hidden ? (setTimeout(pour, 200) as any) : requestAnimationFrame(pour); return; }
-    if (e.parts) { cancelAnimationFrame(frame.current); frame.current = 0; buf.current = ""; setMsgs((ms) => ms.map((m) => (m.id === e.message ? { ...m, parts: e.parts, meta: e.meta ?? m.meta } : m))); }
+    if (!msgs.some((m) => m.id === e.message)) { again(); if (e.event !== "done") return; }
+    if (e.event === "text") { const b = buf.current; if (b && (b.id !== e.message || b.n !== e.n)) pour(); if (buf.current) buf.current.text += e.text; else buf.current = { id: e.message, n: e.n, at: e.at, text: e.text }; frame.current ||= document.hidden ? (setTimeout(pour, 200) as any) : requestAnimationFrame(pour); return; }
+    if (e.parts) { cancelAnimationFrame(frame.current); frame.current = 0; buf.current = null; setMsgs((ms) => ms.map((m) => (m.id === e.message ? { ...m, parts: e.parts, meta: e.meta ?? m.meta } : m))); }
     if (e.event === "done") { setRunning(false); setThinking(false); markSeen(id); }
   });
   const follow = () => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; };

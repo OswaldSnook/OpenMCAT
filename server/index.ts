@@ -51,7 +51,8 @@ function today() {
   const start = dayStart(), days: any[] = [];
   const count = (t: string) => { const q = db.query(`SELECT count(*) n FROM ${t} WHERE ts>=? AND ts<?`); return (s: number, e: number) => (q.get(s, e) as any).n as number; }, r = count("reviews"), a = count("attempts"), mastery = practice.mastery();
   for (let i = 83; i >= 0; i--) { const d = new Date(start); d.setDate(d.getDate() - i); const s = d.getTime(); d.setDate(d.getDate() + 1); const e = d.getTime(); days.push({ day: isoDay(s), cards: r(s, e), questions: a(s, e) }); }
-  let streak = 0; for (let i = days.length - 1; i >= 0; i--) { if (days[i].cards + days[i].questions) streak++; else if (i < days.length - 1) break; }
+  // Any number of days back, not only the ones on the calendar. Today does not break it before it is over.
+  let streak = 0; for (let i = 0; ; i++) { const s = new Date(start); s.setDate(s.getDate() - i); const e = new Date(s); e.setDate(e.getDate() + 1); if (r(+s, +e) + a(+s, +e)) streak++; else if (i) break; }
   const day = isoDay(start), focus = (db.query("SELECT coalesce(sum(minutes),0) n FROM focus WHERE ts>=?").get(start) as any).n;
   const one = (q: string) => (db.query(q).get() as any).n as number;
   const start_ = { asked: one("SELECT count(*) n FROM messages WHERE role='user' AND coalesce(meta,'') NOT LIKE '%sample%'"), cards: one("SELECT count(*) n FROM reviews"), questions: one("SELECT count(*) n FROM attempts"), linked: JSON.parse(getMeta("anki_decks") ?? "[]").length > 0 || mistakes.linkedSheets().length > 0 || one("SELECT count(*) n FROM decks WHERE source LIKE 'anki%'") > 0 };
@@ -106,7 +107,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["POST", /^\/cards\/(\d+)\/review$/, async (c) => { cards.review(+c.p[0], (await c.body()).rating); return {}; }],
   ["POST", /^\/cards\/undo$/, async (c) => { const r = cards.undo((await c.body()).deck || null); emit({ type: "progress" }); return r; }],
   ["GET", /^\/backups$/, backups.listBackups], ["POST", /^\/backups$/, () => backups.backup()],
-  ["POST", /^\/backups\/restore$/, async (c) => { const b = await c.body(); if (chat.isRunning()) throw new Error("Wait for the tutor to finish, or stop it first."); backups.restore(String(b.name)); seed(); chat.recoverChats(); mistakes.scheduleWrite(); return {}; }],
+  ["POST", /^\/backups\/restore$/, async (c) => { const b = await c.body(); if (chat.isRunning()) throw new Error("Wait for the tutor to finish, or stop it first."); backups.restore(String(b.name)); cards.forgetRatings(); seed(); chat.recoverChats(); mistakes.scheduleWrite(); return {}; }],
   ["POST", /^\/notice$/, () => { notice = null; return {}; }],
   ["DELETE", /^\/questions\/(\d+)$/, (c) => { practice.dropQuestion(+c.p[0]); emit({ type: "progress" }); return {}; }],
   ["GET", /^\/anki$/, sync.ankiStatus], ["POST", /^\/anki\/sync$/, async () => { const r = await sync.syncAnki(); emit({ type: "progress" }); return r; }],

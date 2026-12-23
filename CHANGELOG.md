@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5
+
+- A badly formed quiz or diagram from the AI can no longer blank the window. What the tutor sends is checked first, and if one part still cannot be shown, only that part says so.
+- A quiz the tutor got wrong no longer leaves loose questions in your practice.
+- Pages open right away the first time.
+- Study streaks count past 84 days.
+- Text you clear in the mistakes spreadsheet stays cleared.
+
 ## 1.0.4
 
 - One download, OpenMCAT.dmg, for Apple silicon and Intel Macs. It shows what to do, including when macOS blocks the first open.

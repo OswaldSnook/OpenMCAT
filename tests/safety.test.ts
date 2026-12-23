@@ -139,3 +139,23 @@ const p = (o) => console.log(JSON.stringify(o)); p({ type: "system", subtype: "i
     expect(((await (await call(url)).json()) as any).result.isError).toBe(true); expect((await call(url.replace(id, "otherchat"))).status).toBe(403); expect((await api("/notes")).length).toBe(1);
   } finally { p.kill(); await p.exited; }
 }, 30000);
+
+test("what the tutor sends is checked before it is used", async () => {
+  const { TOOLS, fit, handleMcp } = await import("../server/tools.ts"), P = await import("../server/practice.ts"), of = (n: string) => TOOLS.find((t) => t.name === n)!.inputSchema;
+  const q = { category: "1A", stem: "S", choices: ["a", "b", "c", "d"], answer: 0, explanation: "e" }, n = () => (db.query("SELECT (SELECT count(*) FROM questions)+(SELECT count(*) FROM passages)+(SELECT count(*) FROM quizzes) n").get() as any).n;
+  const call = async (name: string, a: any) => (await handleMcp({ id: 1, method: "tools/call", params: { name, arguments: a } }, null, true)).result, was = n();
+  // One bad question: a clear reason, and nothing left behind
+  for (const [bad, why] of [[{ ...q, answer: 9 }, "0-based"], [{ ...q, stem: null }, 'Missing "questions.1.stem"'], [{ ...q, choices: "a, b" }, "must be a list"], [{ ...q, choices: ["a", {}, "c", "d"] }, "must be text"], [{ ...q, category: "Cooking" }, "must be one of"]] as any[]) {
+    const r = await call("create_quiz", { title: "t", passage: { title: "p", body: "b", credit: "c" }, questions: [q, bad] }); expect(r.isError).toBe(true); expect(r.content[0].text).toContain(why); expect(n()).toBe(was);
+  }
+  expect((await call("create_quiz", { title: "t", passage: { title: "p", body: "b", credit: "c", figure: { kind: "bar", x_label: "x", y_label: "y", source: "s", series: [{ label: "a", points: "none" }] } }, questions: [q] })).isError).toBe(true); expect(n()).toBe(was);
+  // Small slips are understood, and optional parts that do not fit are dropped
+  expect(fit(of("create_flashcards"), { deck: 7, cards: JSON.stringify([{ front: 1, back: "b", category: "Cooking" }]) })).toEqual({ deck: "7", cards: [{ front: "1", back: "b" }] });
+  expect(fit(of("log_mistake"), { category: "1a", question: "Q", reason: "calculation" })).toEqual({ category: "1A", question: "Q", reason: "Calculation" });
+  expect(fit(of("show_interactive"), { title: "t", model: "titration", params: { pka: 4 } }).params).toEqual({ pka: 4 });
+  for (const a of [null, [], "x", 5]) expect((await call("draw_diagram", a)).isError).toBe(true);
+  expect(() => P.addQuestions([{ stem: "s", choices: ["1", "2", "3", "4", "5", "6"], answer: 0 }], "x")).toThrow("2 to 5");
+});
+test("going back to a backup forgets ratings made after it", async () => {
+  const C = await import("../server/cards.ts"), [id] = C.addCards("Forget", [{ front: "f", back: "b" }], "t"); C.review(id, 3); C.forgetRatings(); expect(() => C.undo()).toThrow("no rating");
+});

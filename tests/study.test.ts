@@ -52,6 +52,15 @@ test("workbook: edits, new rows and removed rows in Excel come back; app edits w
   expect(by(a.id)?.why).toBe("Mixed up terms"); expect(by(b.id)).toBeUndefined(); expect(by(c.id)?.why).toBe("from app"); expect(all.some((x) => x.question === "Typed in Excel")).toBe(true);
 });
 
+test("workbook: text cleared in Excel stays cleared, and a cell that cannot be read changes nothing", async () => {
+  const a = M.logMistake({ question: "Clear", why: "old reason", fix: "keep this" }) as any; await M.flushBook();
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(M.bookPath()); const ws = wb.getWorksheet("Mistakes")!, col = (n: string) => { let i = 0; ws.getRow(1).eachCell((x, k) => { if (x.value === n) i = k; }); return i; };
+  let row = 0; ws.eachRow((r, k) => { if (r.getCell(col("ID (keep)")).value === a.id) row = k; });
+  ws.getCell(row, col("Why I missed it")).value = null; ws.getCell(row, col("What to do next time")).value = { error: "#NAME?" } as any;
+  await Bun.sleep(20); await wb.xlsx.writeFile(M.bookPath()); await M.flushBook();
+  expect(M.listMistakes().find((x) => x.id === a.id)).toMatchObject({ why: "", fix: "keep this", question: "Clear" });
+});
+
 test("mistakes: other people's CSV headings are understood, and re-import does not duplicate", async () => {
   const csv = 'UWorld tracker,,,\nQ#,Subject,Your Answer,Correct Answer,"Why, exactly?",Error type\n"Q 12, part b",amino acids,A,C,"said ""acidic""",Misread question\n';
   const buf = new TextEncoder().encode(csv).buffer as ArrayBuffer, r = await M.importMistakes(buf, "x.csv"); expect(r.added).toBe(1);

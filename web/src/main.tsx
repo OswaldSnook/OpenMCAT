@@ -8,7 +8,7 @@ import { PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout
 import { Lead, Session } from "./chat";
 import { Cards, Exam, Intro, Library, Mistakes, ModelPage, Notes, Palette, Plan, Practice, Progress, QuizPage, Reference, Section, Settings, Shortcuts, VisualPage, Visuals, warm } from "./lazy";
 import { Timer } from "./timer";
-import { Dialog, Err, IconBtn, Item, Loading, Menu, Slot, ago } from "./ui";
+import { Dialog, Err, IconBtn, Item, Loading, Menu, Safe, Slot, ago } from "./ui";
 
 function ToolView({ path, s, providers }: { path: string; s: State; providers: ProviderInfo[] | null }) {
   const u = new URL(path, "http://x"), [, a, b] = u.pathname.split("/"), q = (k: string) => u.searchParams.get(k), wait = <Loading />;
@@ -62,14 +62,14 @@ function CenterPage({ s, providers }: { s: State; providers: ProviderInfo[] | nu
   // In a narrow column the page's buttons move to a line of their own
   useLayoutEffect(() => { const o = new ResizeObserver(([e]) => e.target.classList.toggle("slim", e.contentRect.width < 640)); o.observe(root.current!); return () => o.disconnect(); }, []);
   return <main className="center" ref={root}><header className="top" {...drag}><Lead /><IconBtn label={l.pageBack.length ? "Back" : "Back to the session"} onClick={pageUp}><ArrowLeft size={16} /></IconBtn><h1>{t.name}</h1><span className="grow" /><div className="slot" ref={setSlot} /><IconBtn label="Open beside the session" onClick={() => { const p = l.page!; set({ page: null }); beside(p); }}><Columns2 size={15} /></IconBtn></header>
-    <div className="tab-body"><Slot.Provider value={slot}>{slot && <ToolView path={l.page!} s={s} providers={providers} />}</Slot.Provider></div></main>;
+    <div className="tab-body"><Slot.Provider value={slot}>{slot && <Safe at={l.page!}><ToolView path={l.page!} s={s} providers={providers} /></Safe>}</Slot.Provider></div></main>;
 }
 function Panel({ s, providers }: { s: State; providers: ProviderInfo[] | null }) {
   const l = useLayout(), t = l.tabs.find((x) => x.key === l.active), page = t && PAGES.some((p) => p.key === t.key);
   return <section className="panel" style={l.full || !l.workW ? undefined : { ["--w" as any]: `${l.workW}px` }} aria-label="Study tools"><header {...drag}>{(l.full || l.small) && <Lead />}{t && t.back.length > 0 && <IconBtn label="Back" onClick={() => back(t.key)}><ArrowLeft size={15} /></IconBtn>}
     <div className="tabs-bar" role="tablist">{l.tabs.map((x) => { const T = toolOf(x.key); return <div key={x.key} ref={x.key === l.active ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined} className="tab" role="tab" tabIndex={0} aria-selected={x.key === l.active} onClick={() => set({ active: x.key })} onAuxClick={(e) => e.button === 1 && closeTab(x.key)} onKeyDown={(e) => e.key === "Enter" && set({ active: x.key })}><span>{x.title ?? T.name}</span><button type="button" aria-label={`Close ${T.name}`} onClick={(e) => { e.stopPropagation(); closeTab(x.key); }}><X size={12} /></button></div>; })}</div>
     {page && <IconBtn label="Open as a page" onClick={() => { closeTab(t.key); openPage(t.path); }}><PanelTop size={15} /></IconBtn>}<IconBtn label={l.full ? "Shrink" : "Fill the window"} onClick={() => set({ full: !l.full })}>{l.full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</IconBtn><IconBtn label="Close panel (⌘\)" onClick={() => set({ open: false, full: false })}><X size={16} /></IconBtn></header>
-    {l.tabs.map((x) => <div key={x.key} className="tab-body" hidden={x.key !== l.active}><ToolView path={x.path} s={s} providers={providers} /></div>)}</section>;
+    {l.tabs.map((x) => <div key={x.key} className="tab-body" hidden={x.key !== l.active}><Safe at={x.path}><ToolView path={x.path} s={s} providers={providers} /></Safe></div>)}</section>;
 }
 const RAIL = [["library", "reference"], ["notes", "visuals"], ["cards", "practice"]];
 function Rail() {
@@ -107,4 +107,4 @@ const toastList = (t: any[]) => <div className="toasts" role="status">{t.map((x)
 document.documentElement.classList.toggle("is-mac", mac);
 // A window left open across an update asks for files that no longer exist: load the new page once
 addEventListener("vite:preloadError", () => { const t = +(sessionStorage.getItem("reloaded") ?? 0); if (Date.now() - t > 1e4) { sessionStorage.setItem("reloaded", String(Date.now())); location.reload(); } });
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><Safe whole><App /></Safe></StrictMode>);

@@ -1,5 +1,6 @@
 import { createEmptyCard, fsrs, type Card, type Grade } from "ts-fsrs";
 import { db, dayStart, getMeta, now } from "./db.ts";
+import { categoryById } from "../content/outline.ts";
 
 const f = fsrs({ request_retention: 0.9, enable_fuzz: true });
 export type CardRow = { id: number; guid: string; deck: string; front: string; back: string; type: string; tags: string; category: string | null; source: string; due: number; state: number; fsrs: string | null; suspended: number; created: number };
@@ -12,16 +13,16 @@ const revive = (row: CardRow): Card => {
 };
 
 export function addCards(deck: string, cards: { front: string; back: string; type?: string; category?: string | null; tags?: string }[], source: string) {
-  deck = deck.trim() || "My cards";
+  if (!Array.isArray(cards)) throw new Error("Write a card first."); deck = String(deck ?? "").trim() || "My cards";
   db.query("INSERT OR IGNORE INTO decks(name,active,source) VALUES(?,1,?)").run(deck, source);
   const dup = db.query("SELECT 1 FROM cards WHERE deck=? AND front=?");
   const ins = db.query("INSERT INTO cards(guid,deck,front,back,type,category,tags,source,created) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id");
   const ids: number[] = [];
   db.transaction(() => {
     for (const c of cards) {
-      if (!c.front?.trim() || dup.get(deck, c.front)) continue;
+      if (typeof c.front !== "string" || !c.front.trim() || dup.get(deck, c.front)) continue;
       const type = c.type === "cloze" || /\{\{c\d+::/.test(c.front) ? "cloze" : "basic";
-      ids.push((ins.get(guid(), deck, c.front, c.back ?? "", type, c.category ?? null, c.tags ?? "", source, now()) as any).id);
+      ids.push((ins.get(guid(), deck, c.front, c.back ?? "", type, c.category && categoryById[c.category] ? c.category : null, c.tags ?? "", source, now()) as any).id);
     }
   })();
   return ids;
@@ -62,6 +63,7 @@ const human = (ms: number) => {
 
 // Ratings from this sitting that can be taken back
 const history: { id: number; review: number; fsrs: string | null; due: number; state: number }[] = [];
+export const forgetRatings = () => { history.length = 0; }; // after going back to a backup
 export function undo(deck: string | null = null) {
   for (let h; (h = history.pop()); ) {
     if (!db.query("DELETE FROM reviews WHERE id=? AND card_id=? AND coalesce(synced,0)=0").run(h.review, h.id).changes) continue; // already in Anki, or the card is gone

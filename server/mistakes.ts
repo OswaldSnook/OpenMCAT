@@ -112,7 +112,7 @@ let retryTimer: Timer | null = null;
 const retry = () => { retryTimer ??= setTimeout(() => { retryTimer = null; scheduleWrite(); }, 15000); };
 
 async function pull(p: string) {
-  const rows = await readSheet(await Bun.file(p).arrayBuffer(), p);
+  const rows = await readSheet(await Bun.file(p).arrayBuffer(), p, undefined, true);
   const known = new Set(JSON.parse(getMeta("workbook_ids", "[]")!) as string[]);
   const since = Number(getMeta("workbook_written", "0"));
   const seen = new Set<string>();
@@ -156,13 +156,15 @@ export const IMPORT_FIELDS: [Field, string][] = [["question", "Question"], ["qid
 const cellText = (v: any): string => v == null ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === "object" ? (v.richText ? v.richText.map((x: any) => x.text).join("") : v.result != null ? cellText(v.result) : v.text != null ? cellText(v.text) : "") : String(v);
 export class NeedsColumns extends Error { constructor(public columns: string[], public sample: string[][], public guess: Record<string, string>) { super("Choose which column is which."); } }
 
-export async function readSheet(buf: ArrayBuffer, name: string, chosen?: Record<string, string>): Promise<Partial<Mistake>[]> {
+const UNREADABLE = "\u0000", MAY_CLEAR = new Set(["source", "my_answer", "correct_answer", "reason", "why", "fix"]);
+// own: our workbook, where an emptied cell means the student removed that text
+export async function readSheet(buf: ArrayBuffer, name: string, chosen?: Record<string, string>, own = false): Promise<Partial<Mistake>[]> {
   let grid: string[][] = [];
   if (/\.xlsx$/i.test(name)) {
     const wb = await workbook();
     await wb.xlsx.load(buf as any);
     const ws = wb.getWorksheet("Mistakes") ?? wb.worksheets.find((w) => w.state === "visible") ?? wb.worksheets[0];
-    ws?.eachRow((r) => grid.push(Array.from({ length: ws.columnCount }, (_, i) => cellText(r.getCell(i + 1).value).trim())));
+    ws?.eachRow((r) => grid.push(Array.from({ length: ws.columnCount }, (_, i) => { const v = r.getCell(i + 1).value, t = cellText(v).trim(); return !t && own && v != null && v !== "" ? UNREADABLE : t; })));
   } else grid = parseCsv(new TextDecoder().decode(buf));
   if (!grid.length) throw new Error("That sheet is empty.");
   for (const r of grid) r.forEach((v, i) => { if (v[0] === "'" && FORMULA.test(v.slice(1))) r[i] = v.slice(1); });
@@ -175,7 +177,7 @@ export async function readSheet(buf: ArrayBuffer, name: string, chosen?: Record<
     if (n < 2) at = 0; map = auto(grid[at]);
     if (n < 2 || !map.some((k) => k === "question" || k === "qid" || k === "category" || k === "why")) throw new NeedsColumns(grid[at].filter(Boolean), grid.slice(at + 1, at + 4), Object.fromEntries(map.flatMap((k, i) => (k ? [[k, grid[at][i]]] : []))));
   }
-  return grid.slice(at + 1).map((r) => { const o: any = {}; r.forEach((v, i) => map[i] && v && (o[map[i]!] = v)); return tidy(o); }).filter((o): o is Partial<Mistake> => !!o && !!(o.question || o.why || o.category));
+  return grid.slice(at + 1).map((r) => { const o: any = {}; r.forEach((v, i) => map[i] && v !== UNREADABLE && (v || (own && MAY_CLEAR.has(map[i]!))) && (o[map[i]!] = v)); return tidy(o); }).filter((o): o is Partial<Mistake> => !!o && !!(o.question || o.why || o.category));
 }
 // Trackers list right answers too, keep bare question IDs, and use their own topic names
 function tidy(o: any): Partial<Mistake> | null {

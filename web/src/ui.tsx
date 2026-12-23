@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
 import type { State } from "./api";
@@ -13,6 +13,17 @@ export const Page = ({ title, actions, children, wide }: { title: string; action
 };
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 export const Err = ({ children, retry }: { children: ReactNode; retry?: () => void }) => <div className="err" role="alert">{children}{retry && <Btn onClick={retry}>Try again</Btn>}</div>;
+// If one part of the screen cannot be drawn, only that part says so. Without this a single bad visual would blank the whole window.
+export class Safe extends Component<{ children: ReactNode; what?: string; whole?: boolean; at?: string }, { bad: boolean }> {
+  state = { bad: false };
+  static getDerivedStateFromError() { return { bad: true }; }
+  componentDidUpdate(was: { at?: string }) { if (this.state.bad && was.at !== this.props.at) this.setState({ bad: false }); } // another page is worth a new try
+  render() {
+    if (!this.state.bad) return this.props.children;
+    if (this.props.whole) return <div className="page"><div className="page-in"><div className="err" role="alert">This screen could not be shown. Your work is saved.<Btn onClick={() => { localStorage.removeItem("layout2"); location.href = "/new"; }}>Start a new session</Btn></div></div></div>;
+    return <div className="err" role="alert">{this.props.what ?? "This page"} could not be shown. Your work is saved.<Btn onClick={() => this.setState({ bad: false })}>Try again</Btn></div>;
+  }
+}
 export const Loading = () => <div className="loading" role="status"><span className="sr">Loading</span><i /><i /><i /></div>;
 
 export const Topic = ({ s, id, full }: { s: State; id?: string | null; full?: boolean }) => {

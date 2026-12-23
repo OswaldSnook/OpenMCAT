@@ -8,7 +8,7 @@ export const hydrate = (r: any) => (r ? { ...r, choices: JSON.parse(r.choices) }
 export function addQuestions(qs: NewQ[], source: string): number[] {
   const ins = db.query("INSERT INTO questions(key,source,category,passage_id,stem,choices,answer,explanation,skill) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id");
   return qs.map((q) => {
-    if (!Array.isArray(q.choices) || q.choices.length < 2 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) throw new Error(`Question "${q.stem?.slice(0, 40)}" needs 2 or more choices and an answer index within them (0-based).`);
+    if (!Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 5 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) throw new Error(`Question "${q.stem?.slice(0, 40)}" needs 2 to 5 choices and an answer index within them (0-based).`);
     return (ins.get(uid(), source, q.category && categoryById[q.category] ? q.category : null, q.passage_id ?? null, q.stem, JSON.stringify(q.choices), q.answer, q.explanation ?? "", q.skill ?? null) as any).id;
   });
 }

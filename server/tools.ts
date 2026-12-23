@@ -1,10 +1,10 @@
 // Study tools shared by both AIs, served over MCP
 import { db, dayStart, getMeta, isoDay, uid } from "./db.ts";
-import { CATEGORIES, categoryById } from "../content/outline.ts";
+import { CATEGORIES } from "../content/outline.ts";
 import { aiMayRead, getSection, searchLibrary } from "./library.ts";
 import { addCards, counts } from "./cards.ts";
 import { addQuestions, bySkill, createQuiz, mastery, pickQuestions, redoQueue, weakTopics } from "./practice.ts";
-import { REASONS, STATUSES, listMistakes, logMistake, updateMistake } from "./mistakes.ts";
+import { REASONS, STATUSES, listMistakes, logMistake, matchCategory, updateMistake } from "./mistakes.ts";
 import { saveNote, searchNotes } from "./notes.ts";
 import { STRUCTURES, checkSpec } from "./visual-specs.ts";
 import { daysLeft, getPlan, setDay } from "./plan.ts";
@@ -65,7 +65,7 @@ export const TOOLS: Tool[] = [
     run: (a, chat) => { const ids = addCards(a.deck, a.cards, "AI tutor"); return { deck: a.deck, added: ids.length, skipped_duplicates: a.cards.length - ids.length, card_ids: ids }; } },
   { name: "create_quiz", description: "Show an interactive multiple-choice quiz in the chat. Write new MCAT-style questions, or omit questions and set bank_count to draw from the built-in question bank. Do not reveal the answers in your message. Wrong answers are added to the mistake log automatically.",
     inputSchema: obj({ title: S("Quiz title"), questions: { type: "array", maxItems: 20, items: obj({ category: CAT, stem: S("Question in Markdown with $LaTeX$"), choices: { type: "array", items: { type: "string" }, minItems: 4, maxItems: 4 }, answer: N("0-based index of the correct choice. Vary the position."), skill: { type: "integer", minimum: 1, maximum: 4, description: "Science: 1 concepts, 2 problem solving, 3 research design, 4 data and statistics. CARS: 1 comprehension, 2 within the text, 3 beyond the text" }, explanation: S("Why the answer is right and why each tempting choice is wrong") }, ["category", "stem", "choices", "answer", "explanation"]) }, passage: obj({ title: S("Passage title"), body: S("Passage text for passage-based questions"), credit: S("Where it is from; say 'Written by AI' if you wrote it"), figure: FIGURE }, ["title", "body", "credit"]), bank_count: N("How many bank questions to draw"), bank_category: CAT }, ["title"]),
-    run: (a, chat) => {
+    run: (a, chat) => db.transaction(() => { // all or nothing, so a quiz with a mistake in it leaves no loose questions behind
       let ids: number[];
       if (a.questions?.length) {
         const pid = a.passage ? uid() : null;
@@ -74,7 +74,7 @@ export const TOOLS: Tool[] = [
       } else ids = pickQuestions({ category: a.bank_category, count: Math.min(a.bank_count || 5, 30), weak: !a.bank_category });
       if (!ids.length) throw new Error("No questions matched.");
       return { quiz_id: createQuiz(a.title, ids, chat), questions: ids.length, shown_to_student: true };
-    } },
+    })() },
   { name: "get_progress", description: "The student's exam date, accuracy by topic, weakest topics, cards due and recent quiz results. Call before giving study advice or planning.", inputSchema: obj({}),
     run: () => ({ exam_date: getMeta("exam_date"), days_left: daysLeft(), hours_per_day: getMeta("hours_per_day"), plan_today: getPlan(isoDay(dayStart()), isoDay(dayStart()))[0] ?? null, missed_questions_due: redoQueue().due.length, practice_exam_scores: db.query("SELECT date,name,cp,cars,bb,ps,cp+cars+bb+ps total FROM scores ORDER BY date").all(), accuracy_by_skill: bySkill().map((x) => `${x.name}: ${x.ok}/${x.n}`), self_rated: mastery().filter((m) => m.confidence).map((m) => `${m.id}: ${["low", "medium", "high"][m.confidence - 1]} confidence`), target_score: getMeta("target_score"), today: isoDay(), cards: counts(), weakest: weakTopics(6).map((w) => ({ category: w.id, title: w.title, answered: w.answered, correct: w.correct, open_mistakes: w.openMistakes })), by_topic: mastery().filter((m) => m.answered).map((m) => `${m.id} ${m.title}: ${m.correct}/${m.answered}`), questions_last_7_days: (db.query("SELECT count(*) n FROM attempts WHERE ts>?").get(dayStart() - 6 * 864e5) as any).n }) },
   { name: "list_mistakes", description: "Read the student's log of questions they got wrong.", inputSchema: obj({ category: CAT, status: S("Filter", { enum: STATUSES }), limit: N("Default 20") }), run: (a) => listMistakes().filter((m) => (!a.category || m.category === a.category) && (!a.status || m.status === a.status)).slice(0, a.limit || 20).map(({ updated, question_id, ...m }) => m) },
@@ -101,6 +101,33 @@ Write one class extending StudyScene. Start with "from omc import *" (this inclu
     run: async (a, chat) => { const id = renderManim(a.title, a.code, chat); if (chat) emit({ type: "chat-visual", chat, id }); const v = await waitFor(id); if (v.status === "failed") throw new Error(`Render failed: ${v.error}`); return { visual_id: id, shown_to_student: true, seconds: v.spec.seconds, note: "This is the real length. If the student set a limit and this is well over it, tell them the real length and offer a shorter cut." }; } },
 ];
 
+// Checks what the AI sent against the tool's own definition, so a slip gets it a clear error and never reaches the student's data or screen.
+// Optional parts that do not fit are left out. Numbers sent as text, and topics sent by name, are understood.
+export function fit(s: any, v: any, at = ""): any {
+  const no = (m: string): never => { throw new Error(at ? `"${at}" ${m}` : m); }, within = (k: string | number) => (at ? `${at}.${k}` : String(k));
+  if (typeof v === "string" && (s.type === "array" || s.type === "object")) try { v = JSON.parse(v); } catch {}
+  if (s.type === "string") {
+    if (typeof v === "number" || typeof v === "boolean") v = String(v);
+    if (typeof v !== "string") no("must be text."); if (v.length > 60000) no("is too long.");
+    if (!s.enum || s.enum.includes(v)) return v;
+    const near = s.enum.find((x: string) => x.toLowerCase() === v.trim().toLowerCase()) ?? (s === CAT ? matchCategory(v) : null);
+    return near ?? no(`must be one of: ${s.enum.join(", ")}.`);
+  }
+  if (s.type === "integer" || s.type === "number") {
+    const n = typeof v === "string" && v.trim() ? Number(v) : v; if (typeof n !== "number" || !isFinite(n) || (s.type === "integer" && !Number.isSafeInteger(n))) no(`must be a ${s.type === "integer" ? "whole " : ""}number.`);
+    if (n < (s.minimum ?? -Infinity) || n > (s.maximum ?? Infinity)) no(`must be from ${s.minimum} to ${s.maximum}.`); return n;
+  }
+  if (s.type === "boolean") return typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : no("must be true or false.");
+  if (s.type === "array") { if (!Array.isArray(v)) no("must be a list."); if (v.length > (s.maxItems ?? 500)) no(`can have at most ${s.maxItems ?? 500} entries.`); return v.map((x: any, i: number) => fit(s.items, x, within(i))); }
+  if (!v || typeof v !== "object" || Array.isArray(v)) no("must be an object."); if (!s.properties) return v;
+  const o: any = {};
+  for (const [k, p] of Object.entries<any>(s.properties)) {
+    const must = s.required?.includes(k); if (v[k] == null) { if (must) throw new Error(`Missing "${within(k)}"`); continue; }
+    try { o[k] = fit(p, v[k], within(k)); } catch (e) { if (must || p.type === "array" || p.type === "object") throw e; }
+  }
+  return o;
+}
+
 export async function handleMcp(req: any, chat: string | null, live = true): Promise<any | null> {
   const ok = (result: any) => ({ jsonrpc: "2.0", id: req.id, result });
   switch (req.method) {
@@ -112,10 +139,7 @@ export async function handleMcp(req: any, chat: string | null, live = true): Pro
       if (!live) return ok({ content: [{ type: "text", text: "This chat is not running." }], isError: true });
       if (!t) return ok({ content: [{ type: "text", text: "Unknown tool" }], isError: true });
       try {
-        const args = req.params.arguments ?? {};
-        for (const k of t.inputSchema.required) if (args[k] == null) throw new Error(`Missing "${k}"`);
-        if (args.category && !categoryById[args.category]) delete args.category;
-        const r = await t.run(args, chat);
+        const args = req.params.arguments ?? {}, r = await t.run(fit(t.inputSchema, args), chat);
         if (chat) emit({ type: "tool-result", chat, tool: t.name, result: r, args });
         return ok({ content: [{ type: "text", text: JSON.stringify(r) }] });
       } catch (e: any) { return ok({ content: [{ type: "text", text: String(e.message ?? e) }], isError: true }); }

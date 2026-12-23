@@ -57,10 +57,10 @@ const COMPONENTS: any = {
 const GFM = [remarkGfm], BOTH = [remarkGfm, remarkMath], OPT = { throwOnError: false, strict: false };
 const Piece = memo(({ s, k }: { s: string; k: any }) => { const m = k && s.includes("$"); return <Markdown remarkPlugins={m ? BOTH : GFM} rehypePlugins={m ? [[k, OPT]] : undefined} components={COMPONENTS}>{s}</Markdown>; });
 export const Md = memo(({ children, className = "" }: { children: string; className?: string }) => {
-  const s = useMemo(() => fix(tex(children ?? "")), [children]), k = useMath(s.includes("$")), list = useMemo(() => (s.length < 400 ? [s] : pieces(s)), [s]);
+  const s = useMemo(() => fix(tex(typeof children === "string" ? children : String(children ?? ""))), [children]), k = useMath(s.includes("$")), list = useMemo(() => (s.length < 400 ? [s] : pieces(s)), [s]);
   return <div className={`md ${className}`}>{list.map((x, i) => <Piece key={i} s={x} k={k} />)}</div>;
 });
 
 export function Cloze({ text, show }: { text: string; show: boolean }) {
-  return <Md>{text.replace(/\{\{c\d+::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g, (_, a, hint) => (show ? `**${a}**` : `**[${hint || "…"}]**`))}</Md>;
+  return <Md>{String(text ?? "").replace(/\{\{c\d+::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g, (_, a, hint) => (show ? `**${a}**` : `**[${hint || "…"}]**`))}</Md>;
 }

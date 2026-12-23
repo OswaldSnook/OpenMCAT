@@ -4,7 +4,7 @@ import { api, ask, attempt, go, toast, upload, useApi, useEvents, type ProviderI
 import { docked, drag, getQueue, mac, markSeen, onDraft, openPage, set as setLayout, setQueue, takeDraft, toggleSide, useLayout, useQueue } from "./store";
 import { Cloze, Md } from "./md";
 import { Quiz, Tasks, Visual } from "./lazy";
-import { Btn, Dialog, Err, IconBtn, Item, Menu, TopicMenu, pickFiles, plural } from "./ui";
+import { Btn, Dialog, Err, IconBtn, Item, Menu, Safe, TopicMenu, pickFiles, plural } from "./ui";
 
 // ---------- Work steps ----------
 type Did = { icon: any; did: (n: number, k: number) => string; doing: string };
@@ -48,7 +48,7 @@ export function Message({ m, s, live, thinking, providers }: { m: any; s: State;
   if (m.role === "user") return <div className={`msg user ${text.length < 220 && m.parts.every((p: any) => p.type === "text") ? "stick" : ""}`}><div className="bubble">{m.parts.map((p: any, i: number) => (p.type === "image" ? <img key={i} src={p.url} alt="Attached photo" /> : <Md key={i}>{p.text}</Md>))}</div></div>;
   const out: any[] = []; let run: any[] = [];
   const flush = () => { if (!run.length) return; const list = run, now = list.filter((p) => p.status === "running"), past = list.filter((p) => p.status !== "running"); if (live) { if (past.length) out.push(<div className="step" key={`s${list[0].id}`}><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Check size={14} /><Phrases list={past} /><ChevronRight size={13} className="chev" /></button>{open && <div className="fold">{past.map((p) => <Step key={p.id} p={p} s={s} />)}</div>}</div>); now.forEach((p) => out.push(<Step key={p.id} p={p} s={s} />)); } else if (open) out.push(<div className="fold" key={`f${list[0].id}`}>{list.map((p) => <Step key={p.id} p={p} s={s} />)}</div>); run = []; };
-  m.parts.forEach((p: any, i: number) => { if (p.type === "tool") { const shown = p.result?.visual_id || p.result?.quiz_id || p.result?.card_ids; run.push(p); if (shown || (p.name === "animate" && p.status === "running")) { flush(); out.push(<Output key={`o${p.id}`} p={p} s={s} chat={m.chat_id} />); } } else { flush(); out.push(p.type === "text" ? <Md key={i}>{p.text}</Md> : <p key={i} className={p.text === "Stopped." ? "dim" : "err"}>{p.text}</p>); } }); flush();
+  m.parts.forEach((p: any, i: number) => { if (p.type === "tool") { const shown = p.result?.visual_id || p.result?.quiz_id || p.result?.card_ids; run.push(p); if (shown || (p.name === "animate" && p.status === "running")) { flush(); out.push(<Safe key={`o${p.id}`} what="This part of the answer"><Output p={p} s={s} chat={m.chat_id} /></Safe>); } } else { flush(); out.push(p.type === "text" ? <Md key={i}>{p.text}</Md> : <p key={i} className={p.text === "Stopped." ? "dim" : "err"}>{p.text}</p>); } }); flush();
   const last = m.parts[m.parts.length - 1], x = m.meta, prov = providers?.find((p) => p.id === x?.provider), model = prov?.models.find((k) => k.id === x?.model)?.name, bad = tools.filter((p: any) => p.status === "failed").length;
   return <div className="msg ai">{!live && tools.length > 0 && <button type="button" className="worked" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={14} className="chev" /><span>Worked</span><Phrases list={tools} />{bad > 0 && <span className="q">{plural(bad, "step")} did not work</span>}</button>}{out}
     {live && (thinking || !last || (last.type === "tool" && last.status !== "running")) && <Working since={m.created} />}

@@ -112,7 +112,7 @@ function sinceLast(chat: string) {
 // Tool results arrive from the tool server; attach them to the matching row so the UI can draw a live card
 export function attachResult(chat: string, tool: string, result: any, args: any) {
   const cat = args.category ?? args.bank_category ?? args.questions?.[0]?.category ?? args.cards?.[0]?.category;
-  if (cat) db.query("UPDATE chats SET category=? WHERE id=?").run(cat, chat);
+  if (CATEGORIES.some((c) => c.id === cat)) db.query("UPDATE chats SET category=? WHERE id=?").run(cat, chat);
   const run = running.get(chat); if (!run) return;
   const key = JSON.stringify(slim(args));
   const open = run.parts.filter((p) => p.type === "tool" && p.name === tool && !p.result) as any[];

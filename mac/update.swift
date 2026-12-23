@@ -1,14 +1,13 @@
 // Keeps the app up to date from its GitHub releases.
-// The repository is private, so this borrows the GitHub sign-in already on the Mac (the gh program). No token is stored
-// in the app. A download is only used when its checksum, app id, version and signature all match. It is put in place
-// when the app quits, by swapping the two copies in one step, so there is never a half-installed app.
+// A download is only used when its checksum, app id, version and signature all match. It is put in place when the app
+// quits, by swapping the two copies in one step, so there is never a half-installed app.
 import Cocoa
 import CryptoKit
 import Security
 
 struct Problem: Error { let text: String; init(_ t: String) { text = t } }
 
-final class Updater: NSObject, URLSessionTaskDelegate {
+final class Updater {
   static let owner = "OswaldSnook", repo = "OpenMCAT"
   static var api: String {
     #if TESTING
@@ -55,13 +54,13 @@ final class Updater: NSObject, URLSessionTaskDelegate {
       defer { busy = false }
       do {
         go("checking")
-        let (release, token) = try await latest(), tag = release["tag_name"] as? String ?? "", v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let release = try await latest(), tag = release["tag_name"] as? String ?? "", v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         guard v.range(of: #"^\d+(\.\d+){1,3}$"#, options: .regularExpression) != nil else { throw Problem("The newest release has no usable version number.") }
         guard newer(v, version) else { return go("current", "", "") }
         let want = "OpenMCAT-\(v)-\(Self.arch).zip"
         guard let a = (release["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == want }), let link = (a["url"] as? String).flatMap(URL.init), let digest = a["digest"] as? String, digest.hasPrefix("sha256:") else { throw Problem("Version \(v) has no download for this Mac yet.") }
         go("downloading", "", v)
-        staged = try await fetch(link, token, String(digest.dropFirst(7)), v)
+        staged = try await fetch(link, String(digest.dropFirst(7)), v)
         go("ready", "", v)
       } catch { go("failed", (error as? Problem)?.text ?? "Could not reach GitHub. OpenMCAT will try again later.") }
     }
@@ -69,38 +68,21 @@ final class Updater: NSObject, URLSessionTaskDelegate {
   func newer(_ a: String, _ b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
 
   // MARK: GitHub
-  // Works without signing in if the repository is ever made public; otherwise tries the owner's account, then whichever is active
-  private func latest() async throws -> ([String: Any], String?) {
+  private func latest() async throws -> [String: Any] {
     let url = URL(string: "\(Self.api)/repos/\(Self.owner)/\(Self.repo)/releases/latest")!
-    var tried = Set<String>()
-    for source in [nil, ["--user", Self.owner], []] as [[String]?] {
-      var token: String?
-      if let source { guard let t = await Self.gh(source), tried.insert(t).inserted else { continue }; token = t }
-      let (data, res) = try await URLSession.shared.data(for: request(url, token, "application/vnd.github+json")), code = (res as? HTTPURLResponse)?.statusCode ?? 0
-      if code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] { return (j, token) }
-      if ![401, 403, 404].contains(code) { throw Problem("GitHub answered with an error (\(code)). OpenMCAT will try again later.") }
-    }
-    throw Problem(tried.isEmpty ? "Updates come from a private GitHub repository. Sign in with the GitHub command line tool (gh auth login) to get them." : "Your GitHub account cannot see OpenMCAT releases.")
+    let (data, res) = try await URLSession.shared.data(for: request(url, "application/vnd.github+json")), code = (res as? HTTPURLResponse)?.statusCode ?? 0
+    guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Problem("GitHub did not answer (\(code)). OpenMCAT will try again later.") }
+    return j
   }
-  private func request(_ u: URL, _ token: String?, _ accept: String) -> URLRequest {
+  private func request(_ u: URL, _ accept: String) -> URLRequest {
     var r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     r.setValue(accept, forHTTPHeaderField: "Accept"); r.setValue("OpenMCAT", forHTTPHeaderField: "User-Agent"); r.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-    if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     return r
-  }
-  private static func gh(_ extra: [String]) async -> String? {
-    guard let bin = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", NSHomeDirectory() + "/.local/bin/gh"].first(where: FileManager.default.isExecutableFile) else { return nil }
-    let t = (try? await run(bin, ["auth", "token", "--hostname", "github.com"] + extra))?.trimmingCharacters(in: .whitespacesAndNewlines)
-    return t?.isEmpty == false ? t : nil
-  }
-  // GitHub hands the download to its storage service; the sign-in must not travel along
-  func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest q: URLRequest) async -> URLRequest? {
-    var q = q; if q.url?.host != task.originalRequest?.url?.host { q.setValue(nil, forHTTPHeaderField: "Authorization") }; return q
   }
 
   // MARK: Download and check
-  private func fetch(_ link: URL, _ token: String?, _ digest: String, _ v: String) async throws -> URL {
-    let (file, res) = try await URLSession.shared.download(for: request(link, token, "application/octet-stream"), delegate: self)
+  private func fetch(_ link: URL, _ digest: String, _ v: String) async throws -> URL {
+    let (file, res) = try await URLSession.shared.download(for: request(link, "application/octet-stream"))
     defer { try? FileManager.default.removeItem(at: file) }
     guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw Problem("The update did not download. OpenMCAT will try again later.") }
     let same = try await Task.detached { () -> Bool in

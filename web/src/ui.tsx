@@ -1,0 +1,52 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Check, X } from "lucide-react";
+import type { State } from "./api";
+
+export const Btn = ({ kind = "", children, ...p }: { kind?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...p} className={`btn ${kind} ${p.className ?? ""}`}>{children}</button>;
+export const IconBtn = ({ label, children, ...p }: { label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" title={label} aria-label={label} {...p} className={`icon-btn ${p.className ?? ""}`}>{children}</button>;
+// A page in the centre puts its buttons in the top bar; in the panel they stay with the page
+export const Slot = createContext<HTMLElement | null>(null);
+export const Page = ({ title, actions, children, wide }: { title: string; actions?: ReactNode; children: ReactNode; wide?: boolean }) => {
+  const slot = useContext(Slot);
+  return <div className="page"><div className={`page-in ${wide ? "wide" : ""}`}><h1 className="sr">{title}</h1>{actions && (slot ? createPortal(actions, slot) : <header className="page-head">{actions}</header>)}{children}</div></div>;
+};
+export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
+export const Err = ({ children, retry }: { children: ReactNode; retry?: () => void }) => <div className="err" role="alert">{children}{retry && <Btn onClick={retry}>Try again</Btn>}</div>;
+export const Loading = () => <div className="loading" role="status"><span className="sr">Loading</span><i /><i /><i /></div>;
+
+export const Topic = ({ s, id, full }: { s: State; id?: string | null; full?: boolean }) => {
+  const c = s.categories.find((x) => x.id === id); if (!c) return null;
+  return <span className="topic"><i className={`dot s-${c.section}`} />{c.id === "CARS" ? "CARS" : full ? `${c.id} ${c.title}` : c.id}</span>;
+};
+export const TopicOptions = ({ s, cars }: { s: State; cars?: boolean }) => <>{s.sections.filter((x) => cars || x.id !== "CARS").map((x) => <optgroup key={x.id} label={x.short}>{s.categories.filter((c) => c.section === x.id).map((c) => <option key={c.id} value={c.id}>{c.id === "CARS" ? c.title : `${c.id} ${c.title}`}</option>)}</optgroup>)}</>;
+
+// ---------- Popover menu ----------
+export function Menu({ label, face, children, up, right, width = 220, className = "pick", icon }: { label: string; face: ReactNode; children: (close: () => void) => ReactNode; up?: boolean; right?: boolean; width?: number; className?: string; icon?: boolean }) {
+  const [open, setOpen] = useState(false), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), [fix, setFix] = useState(0), close = () => { setOpen(false); btn.current?.focus(); };
+  useLayoutEffect(() => { if (!open) return; const p = pop.current!, r = p.getBoundingClientRect(); setFix(r.right > innerWidth - 8 ? innerWidth - 8 - r.right : r.left < 8 ? 8 - r.left : 0); (p.querySelector<HTMLElement>("input,[aria-checked=true]") ?? p.querySelector<HTMLElement>("[role^=menuitem]"))?.focus({ preventScroll: true }); p.querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest" }); return () => setFix(0); }, [open]);
+  const key = (e: React.KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); } if (e.key === "Tab") return setOpen(false); if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault(); const l = [...pop.current!.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)")], i = l.indexOf(document.activeElement as HTMLElement); l[(i + (e.key === "ArrowDown" ? 1 : l.length - 1) + (i < 0 && e.key === "ArrowUp" ? 1 : 0)) % l.length]?.focus(); };
+  return <div className="menu-at"><button ref={btn} type="button" title={label} aria-label={icon ? label : undefined} aria-haspopup="menu" aria-expanded={open} className={className} onClick={() => setOpen(!open)}>{face}</button>
+    {open && <><div className="away" onClick={() => setOpen(false)} /><div ref={pop} role="menu" aria-label={label} className={`popover ${up ? "up" : ""} ${right ? "right" : ""}`} style={{ width, marginLeft: fix }} onKeyDown={key}>{children(close)}</div></>}</div>;
+}
+export const Item = ({ on, icon, name, hint, bad, ...p }: { on?: boolean; icon?: ReactNode; name: ReactNode; hint?: ReactNode; bad?: boolean } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "name">) => <button type="button" tabIndex={-1} role={on == null ? "menuitem" : "menuitemradio"} aria-checked={on} {...p} className={`item ${bad ? "bad" : ""}`}>{icon}<span>{name}{hint && <small>{hint}</small>}</span>{on && <Check size={14} />}</button>;
+// Search inside a menu, for long lists such as topics
+export function TopicMenu({ s, value, set, face, up, cars = true }: { s: State; value: string | null; set: (id: string | null) => void; face: ReactNode; up?: boolean; cars?: boolean }) {
+  const [q, setQ] = useState("");
+  return <Menu label="Topic" face={face} up={up} width={340}>{(close) => { const pick = (id: string | null) => { set(id); setQ(""); close(); }, k = q.trim().toLowerCase(), list = s.categories.filter((c) => (cars || c.id !== "CARS") && (!k || `${c.id} ${c.title}`.toLowerCase().includes(k))); return <><input type="search" className="pop-search" placeholder="Find a topic" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); pick(list[0].id); } }} /><div className="pop-list">{!k && <Item on={!value} name="Any topic" onClick={() => pick(null)} />}{s.sections.map((x) => { const l = list.filter((c) => c.section === x.id); return l.length ? <section key={x.id}><h3>{x.short}</h3>{l.map((c) => <Item key={c.id} on={value === c.id} icon={<i className={`dot s-${c.section}`} />} name={c.title} onClick={() => pick(c.id)} />)}</section> : null; })}{!list.length && <p className="dim">No topic matches.</p>}</div></>; }}</Menu>;
+}
+
+export function Dialog({ title, onClose, children, wide, className = "" }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
+  return <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`} aria-label={title} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
+    <div className="dlg"><header><h2>{title}</h2><IconBtn label="Close" onClick={onClose}><X size={16} /></IconBtn></header>{children}</div></dialog>;
+}
+export function pickFiles(accept: string, multiple = false): Promise<File[]> {
+  return new Promise((ok) => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...(i.files ?? [])]); i.click(); });
+}
+export const Switch = ({ on, set, label }: { on: boolean; set: (b: boolean) => void; label: string }) => <label className="switch"><input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} /><i /><span className="sr">{label}</span></label>;
+export const Bar = ({ value, section, label }: { value: number; section?: string; label: string }) => <div className="bar" role="img" aria-label={label}><i className={section ? `s-${section}` : ""} style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></div>;
+export const ago = (t: number) => { const m = (Date.now() - t) / 6e4; return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
+export const plural = (n: number, w: string) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+export const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;

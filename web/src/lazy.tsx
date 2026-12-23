@@ -1,0 +1,10 @@
+// Parts of the app that load after the first screen is up
+import { Suspense, lazy } from "react";
+import { loadMath } from "./md";
+const views = () => import("./views"), models = () => import("./models"), plan = () => import("./plan"), quiz = () => import("./quiz"), exam = () => import("./exam"), visual = () => import("./visual"), settings = () => import("./settings"), intro = () => import("./intro"), palette = () => import("./palette"), connect = () => import("./connect");
+const part = <P extends object>(load: () => Promise<any>, name: string) => { const C = lazy(() => load().then((m) => ({ default: m[name] as React.ComponentType<P> }))); return (p: P & { wait?: any }) => { const { wait = null, ...rest } = p; return <Suspense fallback={wait}><C {...(rest as any)} /></Suspense>; }; };
+export const Cards = part<any>(views, "Cards"), Library = part<any>(views, "Library"), Reference = part<any>(views, "ReferencePage"), Mistakes = part<any>(views, "Mistakes"), Notes = part<any>(views, "Notes"), Practice = part<any>(views, "Practice"), QuizPage = part<any>(views, "QuizPage"), Section = part<any>(views, "Section"), Visuals = part<any>(views, "Visuals");
+export const Plan = part<any>(plan, "Plan"), Progress = part<any>(plan, "Progress"), Tasks = part<any>(plan, "Tasks"), Quiz = part<any>(quiz, "Quiz"), Exam = part<any>(exam, "Exam"), Visual = part<any>(visual, "Visual"), VisualPage = part<any>(visual, "VisualPage"), ModelPage = part<any>(visual, "ModelPage");
+export const Settings = part<any>(settings, "Settings"), Intro = part<any>(intro, "Intro"), Palette = part<any>(palette, "Palette"), Shortcuts = part<any>(palette, "Shortcuts"), Connect = part<any>(connect, "Connect");
+// Fetch the rest once the app is idle, so the first click on anything is instant
+export const warm = () => { const idle = (window as any).requestIdleCallback ?? ((f: any) => setTimeout(f, 300)), list = [views, plan, quiz, visual, loadMath, models, palette, settings, connect, exam]; const next = () => { const f = list.shift(); if (f) f().then(() => idle(next), () => {}); }; idle(next); };

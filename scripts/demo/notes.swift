@@ -1,0 +1,27 @@
+// Draws the demo's pages of handwritten notes
+import Cocoa
+let out = CommandLine.arguments[1]
+func page(_ name: String, _ ink: NSColor, _ lines: [(String, CGFloat)], _ sketch: (NSBezierPath) -> Void, _ labels: [(String, CGFloat, CGFloat)]) {
+  let w: CGFloat = 1100, h: CGFloat = 1400
+  let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(w), pixelsHigh: Int(h), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+  NSGradient(starting: NSColor(red: 0.99, green: 0.98, blue: 0.94, alpha: 1), ending: NSColor(red: 0.93, green: 0.91, blue: 0.86, alpha: 1))!.draw(in: NSRect(x: 0, y: 0, width: w, height: h), angle: -65)
+  NSColor(red: 0.62, green: 0.74, blue: 0.87, alpha: 0.6).setStroke()
+  for i in 0..<25 { let p = NSBezierPath(); let y = h - 130 - CGFloat(i) * 52; p.move(to: NSPoint(x: 0, y: y)); p.line(to: NSPoint(x: w, y: y - 3)); p.lineWidth = 1.5; p.stroke() }
+  NSColor(red: 0.88, green: 0.45, blue: 0.45, alpha: 0.6).setStroke(); let m = NSBezierPath(); m.move(to: NSPoint(x: 120, y: 0)); m.line(to: NSPoint(x: 124, y: h)); m.lineWidth = 2; m.stroke()
+  let t = NSAffineTransform(); t.rotate(byDegrees: -0.5); t.concat()
+  func write(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat) { (s as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: [.font: NSFont(name: "BradleyHandITCTT-Bold", size: size) ?? NSFont(name: "Noteworthy-Light", size: size)!, .foregroundColor: ink]) }
+  for (i, l) in lines.enumerated() { write(l.0, 150 + CGFloat((i * 7) % 5), h - 126 - CGFloat(i) * 52, l.1) }
+  ink.setStroke(); let s = NSBezierPath(); s.lineWidth = 4; s.lineCapStyle = .round; s.lineJoinStyle = .round; sketch(s); s.stroke()
+  for l in labels { write(l.0, l.1, l.2, 30) }
+  NSGraphicsContext.restoreGraphicsState(); try! r.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
+}
+func axes(_ s: NSBezierPath) { s.move(to: NSPoint(x: 230, y: 520)); s.line(to: NSPoint(x: 228, y: 150)); s.line(to: NSPoint(x: 900, y: 154)) }
+page("demo-hemoglobin", NSColor(red: 0.10, green: 0.18, blue: 0.45, alpha: 1), [("Hemoglobin + O2 curve", 48), ("4 subunits, 1 heme each -> binds 4 O2", 36), ("cooperative! 1st O2 helps the next ones (T -> R)", 36), ("that's why the curve is S shaped", 36), ("", 36), ("RIGHT shift = lets go of O2 easier", 36), ("  more CO2, more H+ (low pH), more heat, more 2,3-BPG", 34), ("LEFT shift = holds on tighter", 36), ("  fetal Hb, CO", 36), ("", 36), ("myoglobin: 1 subunit, NOT cooperative, hyperbola", 35), ("P50 = pO2 where half is full, normal ~ 27 mmHg", 35)], { s in
+  axes(s); s.move(to: NSPoint(x: 232, y: 156)); s.curve(to: NSPoint(x: 860, y: 470), controlPoint1: NSPoint(x: 470, y: 160), controlPoint2: NSPoint(x: 430, y: 465))
+  s.move(to: NSPoint(x: 232, y: 156)); s.curve(to: NSPoint(x: 870, y: 452), controlPoint1: NSPoint(x: 580, y: 160), controlPoint2: NSPoint(x: 560, y: 445)) }, [("% sat", 130, 480), ("pO2", 880, 100), ("normal", 390, 420), ("exercise ->", 610, 320)])
+page("demo-circuits", NSColor(red: 0.13, green: 0.13, blue: 0.16, alpha: 1), [("Circuits (I ALWAYS mix these up)", 46), ("V = IR      P = IV = I^2 R = V^2 / R", 38), ("", 36), ("SERIES: same current, voltage splits", 36), ("  R total = R1 + R2 + ...", 36), ("PARALLEL: same voltage, current splits", 36), ("  1/R total = 1/R1 + 1/R2  -> total is SMALLER", 35), ("", 36), ("capacitors are backwards!", 38), ("  parallel: C adds.  series: 1/C adds", 36), ("  energy = 1/2 C V^2", 36), ("dielectric -> C goes up", 36)], { s in
+  s.move(to: NSPoint(x: 250, y: 200)); s.line(to: NSPoint(x: 252, y: 330)); s.move(to: NSPoint(x: 215, y: 330)); s.line(to: NSPoint(x: 290, y: 331)); s.move(to: NSPoint(x: 232, y: 352)); s.line(to: NSPoint(x: 272, y: 352)); s.move(to: NSPoint(x: 252, y: 352)); s.line(to: NSPoint(x: 252, y: 480)); s.line(to: NSPoint(x: 400, y: 482))
+  var x: CGFloat = 400; for i in 0..<8 { x += 22; s.line(to: NSPoint(x: x, y: i % 2 == 0 ? 510 : 456)) }; s.line(to: NSPoint(x: 800, y: 480)); s.line(to: NSPoint(x: 802, y: 400)); var y: CGFloat = 400; for i in 0..<8 { y -= 20; s.line(to: NSPoint(x: i % 2 == 0 ? 830 : 775, y: y)) }; s.line(to: NSPoint(x: 800, y: 200)); s.line(to: NSPoint(x: 250, y: 200)) }, [("12 V", 130, 320), ("R1 = 4", 450, 405), ("R2 = 2", 850, 310), ("I = 12/6 = 2 A everywhere", 370, 245)])
+page("demo-memory", NSColor(red: 0.30, green: 0.12, blue: 0.38, alpha: 1), [("Memory - psych", 48), ("sensory -> working (7 +/- 2) -> long term", 36), ("", 36), ("LONG TERM", 38), ("  explicit (declarative)", 36), ("     episodic = events    semantic = facts", 34), ("  implicit = procedural, priming, conditioning", 35), ("", 36), ("serial position: first (primacy) + last (recency)", 34), ("proactive = old blocks new", 36), ("retroactive = new blocks old", 36), ("  trick: PROactive goes forward in time", 35)], { s in
+  axes(s); s.move(to: NSPoint(x: 245, y: 470)); s.curve(to: NSPoint(x: 560, y: 230), controlPoint1: NSPoint(x: 330, y: 300), controlPoint2: NSPoint(x: 420, y: 225)); s.curve(to: NSPoint(x: 880, y: 490), controlPoint1: NSPoint(x: 720, y: 235), controlPoint2: NSPoint(x: 820, y: 330)) }, [("recall", 130, 480), ("position in list", 640, 95), ("primacy", 300, 420), ("recency", 720, 450)])

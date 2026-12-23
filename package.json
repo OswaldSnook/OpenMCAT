@@ -1,0 +1,47 @@
+{
+  "name": "openmcat",
+  "version": "1.0.0",
+  "private": true,
+  "author": "Oswald Snook",
+  "type": "module",
+  "description": "A local AI study workspace for the MCAT. Sign in with ChatGPT or Claude; no API keys.",
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "start": "vite build web --logLevel warn && bun server/index.ts",
+    "dev": "bun --watch server/index.ts & vite web",
+    "build": "vite build web",
+    "build:mac": "bash scripts/build-mac.sh",
+    "import": "OPENMCAT_DATA=data OPENMCAT_NO_SEED=1 bun scripts/import-openstax.ts",
+    "release": "bash scripts/release.sh",
+    "demo": "bash scripts/demo.sh",
+    "fresh": "bash scripts/demo.sh fresh",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test tests"
+  },
+  "dependencies": {
+    "3dmol": "^3.0.0",
+    "@dagrejs/dagre": "^3.1.5",
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.4",
+    "katex": "0.16.47",
+    "lucide-react": "^1.95.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "smiles-drawer": "^2.4.2",
+    "ts-fsrs": "^6.0.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

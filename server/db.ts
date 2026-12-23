@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,9 +11,12 @@ export const IMAGES = join(DATA, "images");
 export const VIDEOS = join(DATA, "videos");
 export const EXPORTS = join(DATA, "exports");
 for (const d of [DATA, IMAGES, VIDEOS, EXPORTS]) mkdirSync(d, { recursive: true });
+try { chmodSync(DATA, 0o700); } catch {} // notes and scores are nobody else's business on a shared computer
 
 // First launch: start from the library shipped with the app, or from an older data folder
-if (!process.env.OPENMCAT_NO_SEED && !existsSync(join(DATA, "openmcat.db"))) {
+const FILE = join(DATA, "openmcat.db");
+function starter() {
+  if (process.env.OPENMCAT_NO_SEED || existsSync(FILE)) return;
   const from = [join(ROOT, "seed"), join(ROOT, "data")].find((d) => d !== DATA && existsSync(join(d, "openmcat.db")));
   if (from) {
     const old = new Database(join(from, "openmcat.db"), from.endsWith("seed") ? { readonly: true } : { readwrite: true });
@@ -22,10 +25,23 @@ if (!process.env.OPENMCAT_NO_SEED && !existsSync(join(DATA, "openmcat.db"))) {
   }
 }
 
-export const db = new Database(join(DATA, "openmcat.db"), { create: true });
-db.run("PRAGMA journal_mode=WAL");
-db.run("PRAGMA busy_timeout=5000");
-db.run("PRAGMA foreign_keys=ON");
+function open() {
+  const d = new Database(FILE, { create: true });
+  d.run("PRAGMA busy_timeout=5000"); d.run("PRAGMA journal_mode=WAL"); d.run("PRAGMA foreign_keys=ON");
+  d.query("SELECT count(*) FROM sqlite_master").get();
+  return d;
+}
+// A damaged file is set aside, never deleted, and the newest backup is put back when the server starts
+export let damaged: string | null = null;
+starter();
+export const db = (() => {
+  try { return open(); } catch (e: any) {
+    if (!/malformed|not a database|corrupt/i.test(e.message)) throw e;
+    damaged = `damaged-${Date.now()}.db`;
+    for (const x of ["", "-wal", "-shm"]) if (existsSync(FILE + x)) renameSync(FILE + x, join(DATA, damaged + x));
+    starter(); return open();
+  }
+})();
 
 db.run(`
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -60,13 +76,13 @@ const column = (table: string, name: string, type: string) => { if (!(db.query(`
 column("chats", "pinned", "INT DEFAULT 0"); column("chats", "category", "TEXT");
 column("messages", "meta", "TEXT");
 column("passages", "figure", "TEXT");
-column("questions", "skill", "INT");
+column("questions", "skill", "INT"); column("questions", "off", "INT DEFAULT 0"); // 1 withdrawn by OpenMCAT, 2 removed by the student
 column("quizzes", "mode", "TEXT DEFAULT 'practice'"); column("quizzes", "minutes", "INT"); column("quizzes", "state", "TEXT");
 column("attempts", "unsure", "INT DEFAULT 0");
 // Where a card lives in Anki, the newest review both sides know, and whether its text changed here
 column("cards", "anki_id", "INT"); column("cards", "anki_ts", "INT"); column("cards", "dirty", "INT DEFAULT 0"); column("reviews", "synced", "INT DEFAULT 0");
 db.run("CREATE INDEX IF NOT EXISTS sections_list ON sections(source, book, ord, title, chapter, category)");
-db.run("CREATE INDEX IF NOT EXISTS cards_anki ON cards(anki_id)");
+for (const [name, on] of [["cards_anki", "cards(anki_id)"], ["cards_study", "cards(deck, state, suspended, due)"], ["reviews_ts", "reviews(ts, was_new)"], ["reviews_card", "reviews(card_id, rating)"], ["attempts_quiz", "attempts(quiz_id, question_id, correct)"], ["attempts_question", "attempts(question_id)"], ["attempts_ts", "attempts(ts)"], ["mistakes_question", "mistakes(question_id)"], ["quizzes_chat", "quizzes(chat_id)"]]) db.run(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
 // Which row of a linked Google Sheet a mistake came from
 column("mistakes", "origin", "TEXT"); column("mistakes", "origin_hash", "TEXT");
 
@@ -77,7 +93,7 @@ export const getMeta = (k: string, d: string | null = null): string | null =>
 export const setMeta = (k: string, v: string) =>
   db.query("INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k, v);
 
-export const isoDay = (t: number | Date = Date.now()) => new Date(t).toLocaleDateString("en-CA");
+export const isoDay = (t: number | Date = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const dayStart = (t = Date.now()) => {
   const d = new Date(t);
   d.setHours(4, 0, 0, 0); // study days roll over at 4am, like Anki

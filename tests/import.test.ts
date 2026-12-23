@@ -1,11 +1,13 @@
 // Mistake trackers students already keep, and UWorld question IDs
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 process.env.OPENMCAT_NO_SEED = "1"; process.env.OPENMCAT_DATA ??= mkdtempSync(join(tmpdir(), "omc-import-"));
 let M: typeof import("../server/mistakes.ts"), Y: typeof import("../server/sync.ts"), db: any;
 beforeAll(async () => { M = await import("../server/mistakes.ts"); Y = await import("../server/sync.ts"); ({ db } = await import("../server/db.ts")); });
+import { reset } from "./reset.ts";
+beforeEach(reset);
 const csv = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
 
 test("a UWorld-style tracker: IDs, right answers skipped, topics matched", async () => {

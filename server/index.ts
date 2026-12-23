@@ -1,9 +1,11 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, join, normalize } from "node:path";
-import { DATA, IMAGES, ROOT, VIDEOS, db, dayStart, getMeta, isoDay, now, setMeta, uid } from "./db.ts";
+import { DATA, IMAGES, ROOT, VIDEOS, damaged, db, dayStart, getMeta, isoDay, now, setMeta, uid } from "./db.ts";
 import { CATEGORIES, SECTIONS } from "../content/outline.ts";
 import { AMINO_ACIDS, EQUATIONS } from "../content/originals.ts";
 import { seed } from "./seed.ts";
+import * as backups from "./backup.ts";
 import { subscribe, emit } from "./bus.ts";
 import * as lib from "./library.ts";
 import * as cards from "./cards.ts";
@@ -23,8 +25,19 @@ import { PERCENTILE_SOURCE, sectionPercentile, totalPercentile } from "../conten
 import { startPhone, stopPhone } from "./phone.ts";
 
 const PORT = Number(process.env.PORT ?? 4600), DIST = join(ROOT, "web/dist"), MCP_TOKEN = uid() + uid();
-const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, "localhost:5173"]);
-seed(); visuals.recoverRenders(); mistakes.watchBook();
+const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, ...(process.env.OPENMCAT_APP ? [] : ["localhost:5173"])]);
+// The Mac app picks a new key at every launch, so other accounts on a shared Mac cannot read this port. Programs we start never see it.
+const KEY = process.env.OPENMCAT_KEY ?? ""; delete process.env.OPENMCAT_KEY;
+const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(new TextEncoder().encode(a), new TextEncoder().encode(b));
+const allowed = (req: Request) => !KEY || same(req.headers.get("x-openmcat-key") ?? "", KEY) || (req.headers.get("cookie") ?? "").split(/;\s*/).some((c) => c.startsWith("openmcat=") && same(c.slice(9), KEY));
+const mcpToken = (chat: string) => createHmac("sha256", MCP_TOKEN).update(chat).digest("hex").slice(0, 40); // the tutor of one chat cannot reach another
+let notice: string | null = null;
+if (damaged) {
+  const back = backups.listBackups().find((b) => { try { backups.restore(b.name, false); return true; } catch { return false; } });
+  notice = `Your study data file was damaged. ${back ? `OpenMCAT went back to the copy from ${new Date(back.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}.` : "There was no backup to go back to."} The damaged file is kept as ${damaged} in the data folder.`;
+}
+seed(); visuals.recoverRenders(); chat.recoverChats(); mistakes.watchBook();
+setTimeout(backups.dailyBackup, 5000); setInterval(backups.dailyBackup, 36e5);
 db.run("UPDATE notes SET status='failed: OpenMCAT closed before this finished.' WHERE status='reading'");
 subscribe((e) => { if (e.type === "tool-result") chat.attachResult(e.chat, e.tool, e.result, e.args); });
 
@@ -35,16 +48,16 @@ const sheet = (body: any, name: string, type: string) => new Response(body, { he
 
 function today() {
   const start = dayStart(), days: any[] = [];
-  const r = db.query("SELECT ts FROM reviews WHERE ts>=?").all(start - 83 * 864e5) as any[], a = db.query("SELECT ts FROM attempts WHERE ts>=?").all(start - 83 * 864e5) as any[];
-  for (let i = 83; i >= 0; i--) { const d = new Date(start); d.setDate(d.getDate() - i); const s = d.getTime(); d.setDate(d.getDate() + 1); const e = d.getTime(); days.push({ day: new Date(s).toLocaleDateString("en-CA"), cards: r.filter((x) => x.ts >= s && x.ts < e).length, questions: a.filter((x) => x.ts >= s && x.ts < e).length }); }
+  const count = (t: string) => { const q = db.query(`SELECT count(*) n FROM ${t} WHERE ts>=? AND ts<?`); return (s: number, e: number) => (q.get(s, e) as any).n as number; }, r = count("reviews"), a = count("attempts"), mastery = practice.mastery();
+  for (let i = 83; i >= 0; i--) { const d = new Date(start); d.setDate(d.getDate() - i); const s = d.getTime(); d.setDate(d.getDate() + 1); const e = d.getTime(); days.push({ day: isoDay(s), cards: r(s, e), questions: a(s, e) }); }
   let streak = 0; for (let i = days.length - 1; i >= 0; i--) { if (days[i].cards + days[i].questions) streak++; else if (i < days.length - 1) break; }
   const day = isoDay(start), focus = (db.query("SELECT coalesce(sum(minutes),0) n FROM focus WHERE ts>=?").get(start) as any).n;
   const one = (q: string) => (db.query(q).get() as any).n as number;
   const start_ = { asked: one("SELECT count(*) n FROM messages WHERE role='user' AND coalesce(meta,'') NOT LIKE '%sample%'"), cards: one("SELECT count(*) n FROM reviews"), questions: one("SELECT count(*) n FROM attempts"), linked: JSON.parse(getMeta("anki_decks") ?? "[]").length > 0 || mistakes.linkedSheets().length > 0 || one("SELECT count(*) n FROM decks WHERE source LIKE 'anki%'") > 0 };
-  return { start: start_, day, left: plan.daysLeft(), plan: plan.getPlan(day, day)[0] ?? null, redo: practice.redoQueue().due.length, focus, cards: cards.counts(), mastery: practice.mastery(), weak: practice.weakTopics(4), days, streak, openMistakes: (db.query("SELECT count(*) n FROM mistakes WHERE status!='Fixed'").get() as any).n };
+  return { start: start_, day, left: plan.daysLeft(), plan: plan.getPlan(day, day)[0] ?? null, redo: practice.redoQueue().due.length, focus, cards: cards.counts(), mastery, weak: practice.weakTopics(4, mastery), days, streak, openMistakes: (db.query("SELECT count(*) n FROM mistakes WHERE status!='Fixed'").get() as any).n };
 }
 
-const state = () => ({ sections: SECTIONS, categories: CATEGORIES, modes: Object.entries(chat.MODES).map(([id, m]) => ({ id, name: m.name, about: m.about })), settings: Object.fromEntries(SETTINGS.map((k) => [k, getMeta(k)])), reasons: mistakes.REASONS, statuses: mistakes.STATUSES, manim: visuals.manimReady(), library: db.query("SELECT source,count(*) n FROM sections GROUP BY 1").all(), models: Object.keys(MODELS) });
+const state = () => ({ sections: SECTIONS, categories: CATEGORIES, modes: Object.entries(chat.MODES).map(([id, m]) => ({ id, name: m.name, about: m.about })), settings: Object.fromEntries(SETTINGS.map((k) => [k, getMeta(k)])), reasons: mistakes.REASONS, statuses: mistakes.STATUSES, manim: visuals.manimReady(), library: db.query("SELECT source,count(*) n FROM sections GROUP BY 1").all(), models: Object.keys(MODELS), notice });
 
 // Account checks and plan limits ask other programs and take seconds. The page starts with the last answer and swaps in the new one.
 const remember = (k: string, v: any) => { setMeta(`last_${k}`, JSON.stringify(v)); return v; };
@@ -72,7 +85,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["GET", /^\/providers$/, async () => remember("providers", await Promise.all(Object.values(providers).map(async (p) => { const s = await p.status(); return { ...s, name: p.name, models: s.signedIn ? await p.models().catch(() => []) : [] }; })))],
   ["POST", /^\/providers\/(\w+)\/(login|logout)$/, async (c) => need(providers[c.p[0]])[c.p[1] as "login"]()],
   ["GET", /^\/chats$/, chat.listChats], ["GET", /^\/chats\/(\w+)$/, (c) => need(chat.getChat(c.p[0]))],
-  ["POST", /^\/chats$/, async (c) => chat.sendMessage(await c.body(), (id) => `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/${id}`)],
+  ["POST", /^\/chats$/, async (c) => chat.sendMessage(await c.body(), (id) => `http://127.0.0.1:${PORT}/mcp/${mcpToken(id)}/${id}`)],
   ["POST", /^\/chats\/(\w+)\/stop$/, (c) => { chat.stopChat(c.p[0]); return {}; }],
   ["POST", /^\/chats\/sample$/, sampleChat],
   ["PATCH", /^\/chats\/(\w+)$/, async (c) => { const b = await c.body(); if (b.title) db.query("UPDATE chats SET title=? WHERE id=?").run(String(b.title).slice(0, 120), c.p[0]); if (b.pinned != null) db.query("UPDATE chats SET pinned=? WHERE id=?").run(b.pinned ? 1 : 0, c.p[0]); emit({ type: "chats" }); return {}; }],
@@ -91,6 +104,11 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["PATCH", /^\/cards\/(\d+)$/, async (c) => { const b = await c.body(); const cur = need(db.query("SELECT * FROM cards WHERE id=?").get(+c.p[0]) as any); db.query("UPDATE cards SET front=?,back=?,dirty=max(dirty,?),suspended=? WHERE id=?").run(b.front ?? cur.front, b.back ?? cur.back, b.front != null || b.back != null ? 1 : 0, b.suspended == null ? cur.suspended : b.suspended ? 1 : 0, cur.id); return {}; }],
   ["DELETE", /^\/cards\/(\d+)$/, (c) => { db.query("DELETE FROM cards WHERE id=?").run(+c.p[0]); return {}; }],
   ["POST", /^\/cards\/(\d+)\/review$/, async (c) => { cards.review(+c.p[0], (await c.body()).rating); return {}; }],
+  ["POST", /^\/cards\/undo$/, async (c) => { const r = cards.undo((await c.body()).deck || null); emit({ type: "progress" }); return r; }],
+  ["GET", /^\/backups$/, backups.listBackups], ["POST", /^\/backups$/, () => backups.backup()],
+  ["POST", /^\/backups\/restore$/, async (c) => { const b = await c.body(); if (chat.isRunning()) throw new Error("Wait for the tutor to finish, or stop it first."); backups.restore(String(b.name)); seed(); chat.recoverChats(); mistakes.scheduleWrite(); return {}; }],
+  ["POST", /^\/notice$/, () => { notice = null; return {}; }],
+  ["DELETE", /^\/questions\/(\d+)$/, (c) => { practice.dropQuestion(+c.p[0]); emit({ type: "progress" }); return {}; }],
   ["GET", /^\/anki$/, sync.ankiStatus], ["POST", /^\/anki\/sync$/, async () => { const r = await sync.syncAnki(); emit({ type: "progress" }); return r; }],
   ["POST", /^\/anki\/key$/, async (c) => { setMeta("anki_key", String((await c.body()).key ?? "").trim()); return sync.ankiStatus(); }],
   ["POST", /^\/uworld$/, async (c) => { const b = await c.body(), r = await sync.uworld(String(b.text ?? ""), !!b.apply, !!b.log); if (b.apply) emit({ type: "progress" }); return r; }],
@@ -103,8 +121,8 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["PATCH", /^\/quizzes\/(\w+)$/, async (c) => { practice.saveState(c.p[0], await c.body()); return {}; }],
   ["POST", /^\/quizzes\/(\w+)\/submit$/, async (c) => { practice.submitExam(c.p[0], await c.body()); emit({ type: "progress" }); return {}; }],
   ["POST", /^\/quizzes\/(\w+)\/answer$/, async (c) => { const b = await c.body(); const r = practice.answer(c.p[0], b.question, b.choice, b.ms, !!b.unsure); emit({ type: "progress" }); return r; }],
-  ["GET", /^\/bank$/, () => db.query("SELECT category,count(*) n FROM questions GROUP BY 1").all()],
-  ["GET", /^\/mistakes$/, () => ({ rows: mistakes.listMistakes(), workbook: mistakes.bookPath(), ...mistakes.bookState, sheets: mistakes.linkedSheets(), fields: mistakes.IMPORT_FIELDS })],
+  ["GET", /^\/bank$/, () => db.query("SELECT category,count(*) n FROM questions WHERE off=0 GROUP BY 1").all()],
+  ["GET", /^\/mistakes$/, (c) => c.url.searchParams.has("question") ? { rows: db.query("SELECT * FROM mistakes WHERE question_id=? ORDER BY updated DESC").all(+c.url.searchParams.get("question")!) } : ({ rows: mistakes.listMistakes(), workbook: mistakes.bookPath(), ...mistakes.bookState, sheets: mistakes.linkedSheets(), fields: mistakes.IMPORT_FIELDS })],
   ["POST", /^\/mistakes$/, async (c) => mistakes.logMistake(await c.body())],
   ["PATCH", /^\/mistakes\/(\w+)$/, async (c) => need(mistakes.updateMistake(c.p[0], await c.body()))],
   ["DELETE", /^\/mistakes\/(\w+)$/, (c) => { mistakes.deleteMistake(c.p[0]); return {}; }],
@@ -113,7 +131,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["POST", /^\/mistakes\/google\/refresh$/, async (c) => { const r = await mistakes.refreshSheets(Number((await c.body()).maxAge) || 0); if (r.added || r.updated) emit({ type: "progress" }); return r; }], ["DELETE", /^\/mistakes\/google\/([\w-]+)$/, (c) => { mistakes.unlinkSheet(c.p[0]); return {}; }],
   ["POST", /^\/mistakes\/open$/, async () => { await mistakes.flushBook(); if (mistakes.bookState.error) throw new Error(mistakes.bookState.error); Bun.spawn(["open", mistakes.bookPath()]); return {}; }],
   ["GET", /^\/mistakes\/export$/, async (c) => c.url.searchParams.get("as") === "csv"
-    ? sheet("\ufeff" + await (await mistakes.buildWorkbook()).csv.writeBuffer({ sheetName: "Mistakes" }), "OpenMCAT Mistakes.csv", "text/csv") : sheet(await (await mistakes.buildWorkbook()).xlsx.writeBuffer(), "OpenMCAT Mistakes.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
+    ? sheet(await mistakes.mistakesCsv(), "OpenMCAT Mistakes.csv", "text/csv") : sheet(await (await mistakes.buildWorkbook()).xlsx.writeBuffer(), "OpenMCAT Mistakes.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
   ["GET", /^\/notes$/, notes.listNotes], ["GET", /^\/notes\/(\w+)$/, (c) => need(notes.getNote(c.p[0]))],
   ["POST", /^\/notes$/, async (c) => notes.saveNote(await c.body())], ["DELETE", /^\/notes\/(\w+)$/, (c) => { notes.deleteNote(c.p[0]); return {}; }],
   ["POST", /^\/notes\/photos$/, async (c) => { const images: string[] = []; for (const f of (await c.form()).getAll("photos").slice(0, 10)) images.push(await notes.saveImage(await (await file(f as any)).arrayBuffer())); if (!images.length) throw new Error("Choose a photo first."); const n = notes.saveNote({ title: "New photo note", images, status: "reading" }); notes.transcribe(n.id); return n; }],
@@ -127,20 +145,33 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2", woff: "font/woff", png: "image/png", json: "application/json", pdb: "text/plain" };
 const server = Bun.serve({
   hostname: "127.0.0.1", port: PORT, idleTimeout: 255, maxRequestBodySize: 1.5e9,
+  development: false,
+  error(e) { console.error(e); return Response.json({ error: "Something went wrong" }, { status: 500 }); },
   async fetch(req) {
-    const url = new URL(req.url), path = decodeURIComponent(url.pathname);
+    const r = await handle(req), set = (k: string, v: string) => { if (!r.headers.has(k)) r.headers.set(k, v); };
+    set("x-content-type-options", "nosniff"); set("cross-origin-resource-policy", "same-origin"); set("referrer-policy", "no-referrer"); set("cache-control", "no-store");
+    return r;
+  },
+});
+async function handle(req: Request): Promise<Response> {
+    const url = new URL(req.url); let path: string;
+    try { path = decodeURIComponent(url.pathname); } catch { return new Response("Bad request", { status: 400 }); }
     // Block DNS rebinding and other websites from calling the local server
     if (!HOSTS.has(req.headers.get("host") ?? "")) return new Response("Forbidden", { status: 403 });
     const origin = req.headers.get("origin");
     if (origin && !HOSTS.has(origin.replace(/^https?:\/\//, ""))) return new Response("Forbidden", { status: 403 });
+    if (!/^(same-origin|none)$/.test(req.headers.get("sec-fetch-site") ?? "none")) return new Response("Forbidden", { status: 403 });
     const mcp = path.match(/^\/mcp\/(\w+)\/(\w+)$/);
     if (mcp) {
-      if (mcp[1] !== MCP_TOKEN || origin) return new Response("Forbidden", { status: 403 });
+      if (!same(mcp[1], mcpToken(mcp[2])) || origin) return new Response("Forbidden", { status: 403 });
       if (req.method !== "POST") return new Response("", { status: 405 });
       server.timeout(req, 0);
-      const r = await handleMcp(await req.json(), mcp[2]);
+      const q: any = await req.json().catch(() => null); if (!q || typeof q !== "object") return new Response("Bad request", { status: 400 });
+      const r = await handleMcp(q, mcp[2], chat.isRunning(mcp[2]));
       return r ? Response.json(r) : new Response("", { status: 202 });
     }
+    if (KEY && path === "/" && same(url.searchParams.get("key") ?? "", KEY)) return new Response(null, { status: 302, headers: { location: "/", "set-cookie": `openmcat=${KEY}; Path=/; HttpOnly; SameSite=Strict` } });
+    if (!allowed(req)) return new Response("Open this in the OpenMCAT app.", { status: 403 });
     if (path === "/api/events") {
       server.timeout(req, 0);
       let off = () => {}, beat: Timer;
@@ -152,7 +183,7 @@ const server = Bun.serve({
       const sub = path.slice(4);
       for (const [m, re, fn] of routes) {
         const x = m === req.method && sub.match(re); if (!x) continue;
-        try { const r = await fn({ req, url, p: x.slice(1), body: () => req.json(), form: () => req.formData() as any }); return r instanceof Response ? r : Response.json(r ?? {}); }
+        try { const r = await fn({ req, url, p: x.slice(1), body: async () => { const b: any = await req.json().catch(() => null); if (!b || typeof b !== "object") throw new Error("Bad request"); return b; }, form: () => req.formData() as any }); return r instanceof Response ? r : Response.json(r ?? {}); }
         catch (e: any) { if (!e.status) console.error(m, sub, e.message); return Response.json({ error: e.message ?? "Something went wrong", ...(e.columns && { columns: e.columns, sample: e.sample, guess: e.guess }) }, { status: e.status ?? 400 }); }
       }
       return Response.json({ error: "Not found" }, { status: 404 });
@@ -164,8 +195,7 @@ const server = Bun.serve({
     if (!existsSync(hit)) return new Response("Run `bun run build` first.", { status: 503 });
     const asset = /\/assets\//.test(hit);
     return new Response(/\.html$/.test(hit) ? (await Bun.file(hit).text()).replace('<div id="root">', () => `${boot()}<div id="root">`) : Bun.file(hit), { headers: { "content-type": TYPES[hit.split(".").pop()!] ?? "application/octet-stream", "cache-control": asset ? "public, max-age=31536000, immutable" : "no-cache", "x-frame-options": "DENY", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" } });
-  },
-});
+}
 function ranged(req: Request, path: string) { // Safari needs byte ranges to play video
   const f = Bun.file(path), r = req.headers.get("range")?.match(/bytes=(\d*)-(\d*)/), h = { "content-type": f.type, "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" };
   if (!r) return new Response(f, { headers: h });

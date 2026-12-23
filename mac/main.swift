@@ -12,7 +12,7 @@ final class Page: WKWebView {
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
   var window: NSWindow!, web: Page!, wait: NSProgressIndicator!, note: NSTextField!
-  var server: Process?, hold: Pipe?, port = 4611, quitting = false, lastDown: NSEvent?
+  var server: Process?, hold: Pipe?, port = 4611, key = UUID().uuidString + UUID().uuidString, quitting = false, lastDown: NSEvent?
   let updater = Updater(); var again = false
   var base: URL { URL(string: "http://127.0.0.1:\(port)")! }
 
@@ -102,7 +102,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/openmcat-server")
     p.currentDirectoryURL = res; p.standardInput = pipe
     var env = ProcessInfo.processInfo.environment
-    env["OPENMCAT_ROOT"] = res.path; env["OPENMCAT_APP"] = "1"; env["PORT"] = String(port); p.environment = env
+    env["OPENMCAT_ROOT"] = res.path; env["OPENMCAT_APP"] = "1"; env["PORT"] = String(port); env["OPENMCAT_KEY"] = key; p.environment = env
     let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/OpenMCAT")
     try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
     let log = logs.appendingPathComponent("server.log"); FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -112,9 +112,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   }
   func poll(_ n: Int) {
     guard server?.isRunning == true else { return }
-    var r = URLRequest(url: base.appendingPathComponent("api/state")); r.timeoutInterval = 2
+    var r = URLRequest(url: base.appendingPathComponent("api/state")); r.timeoutInterval = 2; r.setValue(key, forHTTPHeaderField: "x-openmcat-key")
     URLSession.shared.dataTask(with: r) { _, res, _ in DispatchQueue.main.async {
-      if (res as? HTTPURLResponse)?.statusCode == 200 { self.web.load(URLRequest(url: self.base)) }
+      if (res as? HTTPURLResponse)?.statusCode == 200 { self.web.load(URLRequest(url: URL(string: "/?key=\(self.key)", relativeTo: self.base)!.absoluteURL)) }
       else { if n == 320 { self.note.isHidden = false }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { self.poll(n + 1) } }
     } }.resume()
   }

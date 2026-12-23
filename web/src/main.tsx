@@ -99,6 +99,7 @@ function App() {
     <Session key={l.chat ?? "new"} id={l.chat} row={chat} s={s} providers={providers} today={today} hidden={!!l.page} />{l.page && <CenterPage key={keyOf(l.page)} s={s} providers={providers} />}
     {l.open && l.tabs.length > 0 && <><Splitter side="work" /><Panel s={s} providers={providers} /></>}<Rail />
     {pal && <Palette s={s} chats={chats ?? []} onClose={() => setPal(false)} run={(a: string) => run.current(a)} />}{keys && <Dialog title="Keyboard shortcuts" onClose={() => setKeys(false)}><Shortcuts /></Dialog>}
+    {s.notice && <Dialog title="Your study data" onClose={() => attempt(() => api("/notice", "POST")).then(reload)}><p>{s.notice}</p></Dialog>}
     {l.settings && <Settings s={s} providers={providers} at={l.settings} onClose={() => set({ settings: null })} />}{toastList(toasts)}</div>;
 }
 const toastList = (t: any[]) => <div className="toasts" role="status">{t.map((x) => <div key={x.id} className={x.bad ? "bad" : ""}>{x.text}</div>)}</div>;

@@ -3,14 +3,14 @@ import type * as Excel from "exceljs";
 const workbook = async (): Promise<Excel.Workbook> => new (await import("exceljs")).default.Workbook();
 import { existsSync, renameSync, statSync, watch } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { DATA, db, ftsQuery, getMeta, now, setMeta, uid } from "./db.ts";
+import { DATA, db, ftsQuery, getMeta, isoDay, now, setMeta, uid } from "./db.ts";
 import { CATEGORIES, SECTIONS, categoryById, sectionOf } from "../content/outline.ts";
 
 export const REASONS = ["Content gap", "Misread question", "Reasoning error", "Calculation", "Ran out of time", "Second-guessed", "Guess"];
 export const STATUSES = ["Open", "Reviewing", "Fixed"];
 export type Mistake = { id: string; date: string; category: string | null; source: string; question: string; my_answer: string; correct_answer: string; reason: string; why: string; fix: string; status: string; question_id: number | null; updated: number };
 const FIELDS = ["date", "category", "source", "question", "my_answer", "correct_answer", "reason", "why", "fix", "status"] as const;
-const today = () => new Date().toLocaleDateString("en-CA");
+const today = () => isoDay();
 
 export const listMistakes = () => db.query("SELECT * FROM mistakes ORDER BY date DESC, updated DESC").all() as Mistake[];
 
@@ -19,7 +19,7 @@ function clean(m: Partial<Mistake>): Partial<Mistake> {
   for (const k of FIELDS) if (m[k] !== undefined) o[k] = String(m[k] ?? "").slice(0, 8000);
   if (o.category !== undefined) o.category = matchCategory(o.category);
   if (o.status !== undefined) o.status = STATUSES.find((s) => s.toLowerCase() === o.status.toLowerCase()) ?? "Open";
-  if (o.date !== undefined && !/^\d{4}-\d\d-\d\d$/.test(o.date)) { const d = new Date(o.date); o.date = isNaN(+d) ? today() : d.toLocaleDateString("en-CA"); }
+  if (o.date !== undefined && !/^\d{4}-\d\d-\d\d$/.test(o.date)) { const d = new Date(o.date); o.date = isNaN(+d) ? today() : isoDay(d); }
   return o;
 }
 export function matchCategory(s: string): string | null {
@@ -77,6 +77,14 @@ export async function buildWorkbook() {
     sum.addRow([label, { formula: `COUNTIF(Mistakes!$C:$C,A${i + 2})`, result: n.length }, { formula: `B${i + 2}-COUNTIFS(Mistakes!$C:$C,A${i + 2},Mistakes!$K:$K,"Fixed")`, result: n.filter((r) => r.status !== "Fixed").length }]);
   });
   return wb;
+}
+
+// A cell that starts like a formula would run when the file is opened in Excel. The import takes the mark off again.
+const FORMULA = /^[=@\t\r]|^[+-][^\d\s.]*\(/;
+export async function mistakesCsv() {
+  const wb = await buildWorkbook();
+  wb.getWorksheet("Mistakes")!.eachRow((r) => r.eachCell((c) => { if (typeof c.value === "string" && FORMULA.test(c.value)) c.value = `'${c.value}`; }));
+  return "\ufeff" + (await wb.csv.writeBuffer({ sheetName: "Mistakes" }));
 }
 
 let timer: Timer | null = null, lastWrite = 0, chain: Promise<unknown> = Promise.resolve();
@@ -157,6 +165,7 @@ export async function readSheet(buf: ArrayBuffer, name: string, chosen?: Record<
     ws?.eachRow((r) => grid.push(Array.from({ length: ws.columnCount }, (_, i) => cellText(r.getCell(i + 1).value).trim())));
   } else grid = parseCsv(new TextDecoder().decode(buf));
   if (!grid.length) throw new Error("That sheet is empty.");
+  for (const r of grid) r.forEach((v, i) => { if (v[0] === "'" && FORMULA.test(v.slice(1))) r[i] = v.slice(1); });
   const score = (row: string[]) => ALIASES.filter(([, re]) => row.some((h) => h.length < 60 && re.test(h))).length;
   let [n, at] = grid.slice(0, 10).map((r, i) => [score(r), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])[0];
   const auto = (head: string[]) => { const used = new Set<string>(); return head.map((h) => { const k = h ? ALIASES.find(([k, re]) => !used.has(k) && re.test(h))?.[0] ?? null : null; if (k) used.add(k); return k; }); };

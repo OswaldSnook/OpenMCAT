@@ -28,7 +28,7 @@ export function addCards(deck: string, cards: { front: string; back: string; typ
 }
 
 export const newPerDay = () => Number(getMeta("new_per_day", "20"));
-const SCOPE = "suspended=0 AND ($d IS NULL AND deck IN (SELECT name FROM decks WHERE active=1) OR deck=$d OR deck LIKE $d||'::%')";
+const SCOPE = "suspended=0 AND ($d IS NULL AND deck IN (SELECT name FROM decks WHERE active=1) OR deck=$d OR substr(deck,1,length($d)+2)=$d||'::')";
 
 export function counts(deck: string | null = null) {
   const newToday = (db.query("SELECT count(*) n FROM reviews WHERE was_new=1 AND ts>=?").get(dayStart()) as any).n;
@@ -43,7 +43,9 @@ export function nextCard(deck: string | null = null) {
   let row = due.get({ $t: now(), $d: deck }) as CardRow | null;
   if (!row && c.fresh > 0) row = db.query(`SELECT * FROM cards WHERE state=0 AND ${SCOPE} ORDER BY (source='OpenMCAT' OR source LIKE 'OpenStax%'), (id*7919)%10007 LIMIT 1`).get({ $d: deck }) as CardRow | null;
   row ??= due.get({ $t: now() + 20 * 60e3, $d: deck }) as CardRow | null; // learning cards due shortly
-  if (!row) return { card: null, counts: c };
+  return row ? face(row, c) : { card: null, counts: c };
+}
+function face(row: CardRow, c: ReturnType<typeof counts>) {
   const s = f.repeat(revive(row), new Date());
   const intervals = [1, 2, 3, 4].map((g) => human(s[g as Grade].card.due.getTime() - Date.now()));
   const { fsrs: _, ...card } = row;
@@ -58,13 +60,25 @@ const human = (ms: number) => {
   return d < 30 ? `${Math.round(d)}d` : d < 365 ? `${(d / 30).toFixed(d < 300 ? 1 : 0)}mo` : `${(d / 365).toFixed(1)}y`;
 };
 
+// Ratings from this sitting that can be taken back
+const history: { id: number; review: number; fsrs: string | null; due: number; state: number }[] = [];
+export function undo(deck: string | null = null) {
+  for (let h; (h = history.pop()); ) {
+    if (!db.query("DELETE FROM reviews WHERE id=? AND card_id=? AND coalesce(synced,0)=0").run(h.review, h.id).changes) continue; // already in Anki, or the card is gone
+    db.query("UPDATE cards SET fsrs=?,due=?,state=? WHERE id=?").run(h.fsrs, h.due, h.state, h.id);
+    return face(db.query("SELECT * FROM cards WHERE id=?").get(h.id) as CardRow, counts(deck));
+  }
+  throw new Error("There is no rating to undo.");
+}
+
 export function review(id: number, rating: number) {
   const row = db.query("SELECT * FROM cards WHERE id=?").get(id) as CardRow | null;
   if (!row || ![1, 2, 3, 4].includes(rating)) throw new Error("No such card or rating");
   const { card } = f.next(revive(row), new Date(), rating as Grade);
   db.transaction(() => {
     db.query("UPDATE cards SET fsrs=?,due=?,state=? WHERE id=?").run(JSON.stringify(card), card.due.getTime(), card.state, id);
-    db.query("INSERT INTO reviews(card_id,rating,was_new,ts) VALUES(?,?,?,?)").run(id, rating, row.state === 0 ? 1 : 0, now());
+    const r = db.query("INSERT INTO reviews(card_id,rating,was_new,ts) VALUES(?,?,?,?) RETURNING id").get(id, rating, row.state === 0 ? 1 : 0, now()) as any;
+    history.push({ id, review: r.id, fsrs: row.fsrs, due: row.due, state: row.state }); if (history.length > 50) history.shift();
   })();
 }
 

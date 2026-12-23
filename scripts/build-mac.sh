@@ -12,7 +12,7 @@ echo "1/2 Building the interface, server, library, window and icon"
 LOG=$(mktemp -d); JOBS=()
 job() { local n=$1; shift; ( set -e; "$@" ) >"$LOG/$n" 2>&1 & JOBS+=("$n:$!"); }
 interface() { bunx vite build web --logLevel error; cp -R web/dist "$C/Resources/web/dist"; }
-server() { bun build --compile --minify server/index.ts --outfile "$C/MacOS/openmcat-server"; }
+server() { bun build --compile --minify --external @aws-sdk/client-s3 server/index.ts --outfile "$C/MacOS/openmcat-server"; }
 library() { bun scripts/make-seed.ts data "$C/Resources/seed"; }
 window() { swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" ${SWIFT_FLAGS:-} mac/main.swift mac/update.swift -o "$C/MacOS/OpenMCAT"; }
 icon() { I="$LOG/OpenMCAT.iconset"; mkdir -p "$I"; swiftc mac/icon.swift -o "$LOG/draw"; "$LOG/draw" web/public/icon.svg "$I"; iconutil -c icns "$I" -o "$C/Resources/OpenMCAT.icns"; }

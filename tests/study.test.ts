@@ -1,12 +1,16 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ExcelJS from "exceljs";
+import katex from "katex";
+import { tex } from "../web/src/tex.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "openmcat-test-"));
 process.env.OPENMCAT_NO_SEED = "1"; process.env.OPENMCAT_DATA = dir; // never touch the real study data
 const { db } = await import("../server/db.ts"), cards = await import("../server/cards.ts"), anki = await import("../server/anki.ts"), M = await import("../server/mistakes.ts"), P = await import("../server/practice.ts"), V = await import("../server/visuals.ts"), L = await import("../server/library.ts"), N = await import("../server/notes.ts");
+import { reset } from "./reset.ts";
+beforeEach(reset);
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 
 test("cards: duplicates are skipped and reviews are scheduled", () => {
@@ -63,7 +67,9 @@ test("library search handles odd input; OpenStax text stays private by default",
 
 test("photo names cannot escape the image folder", () => { for (const x of ["/images/../../x", "/etc/passwd", ".."]) expect(() => N.imagePath(x)).toThrow(); });
 
-test("mistake topics match loosely, but not wildly", () => { expect(M.matchCategory("5a")).toBe("5A"); expect(M.matchCategory("Glycolysis")).toBe("1D"); expect(M.matchCategory("and")).toBeNull(); expect(M.matchCategory("zzz unknown")).toBeNull(); });
+test("mistake topics match loosely, but not wildly", () => {
+  db.run("INSERT INTO sections(source,book,chapter,title,category,body,url) VALUES('wikipedia','Wikipedia','c','Glycolysis','1D','x','u')");
+  expect(M.matchCategory("5a")).toBe("5A"); expect(M.matchCategory("Glycolysis")).toBe("1D"); expect(M.matchCategory("and")).toBeNull(); expect(M.matchCategory("zzz unknown")).toBeNull(); });
 
 test("scene code check", () => {
   expect(V.checkCode("from omc import *\nclass A(StudyScene):\n  def construct(self): pass")).toBeNull();
@@ -72,14 +78,19 @@ test("scene code check", () => {
 
 test.if(process.platform === "darwin" && V.manimReady())("sandbox blocks network, home folder reads and outside writes", async () => {
   const out = join(dir, "escaped.txt"), code = `from manim import *
-import numpy as np, socket, pathlib
+import numpy as np, socket, pathlib, subprocess
 class A(Scene):
   def construct(self):
     r = []
-    for f in (lambda: socket.create_connection(("127.0.0.1", 4600), 2), lambda: pathlib.Path(${JSON.stringify(out)}).write_text("x"), lambda: list(pathlib.Path(${JSON.stringify(process.env.HOME + "/Documents")}).iterdir()), lambda: pathlib.Path("${process.env.HOME}/.codex/auth.json").read_bytes()):
+    for f in (lambda: subprocess.run(["/usr/bin/pbpaste"]), lambda: subprocess.run(["/bin/echo", "hi"]), lambda: subprocess.run(["/usr/bin/open", "-h"]), lambda: list(pathlib.Path("/Users/Shared").iterdir()), lambda: socket.create_connection(("127.0.0.1", 4600), 2), lambda: pathlib.Path(${JSON.stringify(out)}).write_text("x"), lambda: list(pathlib.Path(${JSON.stringify(process.env.HOME + "/Documents")}).iterdir()), lambda: pathlib.Path("${process.env.HOME}/.codex/auth.json").read_bytes()):
       try: f(); r.append("open")
       except PermissionError: r.append("blocked")
     raise RuntimeError(",".join(r) + " Error")
 `; // calls run() directly, so it tests the sandbox without the static check
-  const r = await V.run("sandboxtest", code); expect(r.error).toContain("blocked,blocked,blocked,blocked"); expect(existsSync(out)).toBe(false);
+  const r = await V.run("sandboxtest", code); expect(r.error).toContain(Array(8).fill("blocked").join(",")); expect(existsSync(out)).toBe(false);
 }, 60000);
+
+test("textbook formulas that the typesetter used to reject", () => {
+  for (const f of ["\\begin{array}{l}\\\\[{\\text{NO}}_{2}]=1\\end{array}", "\\overset{^}{H}\\psi"]) { expect(() => katex.renderToString(f)).toThrow(); expect(() => katex.renderToString(tex(f))).not.toThrow(); }
+  expect(tex("a\\\\[4pt]b")).toBe("a\\\\[4pt]b"); expect(tex("costs \\$5")).toBe("costs \\$5");
+});

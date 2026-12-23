@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.2
+
+Your work is safer.
+- A daily backup of your cards, reviews, answers, mistakes, notes, chats and plan, with a Restore button in Settings, Backups. If the data file is ever damaged, the app goes back to the last copy by itself.
+- Notes save while you type. Text you add to a photo note is no longer replaced when the handwriting has been read.
+- Updates and Anki imports keep the cards you reworded.
+- An answer cut off by quitting keeps what was written, and older chats go on after the AI has dropped its session.
+- Undo the last flashcard rating with Z. Deleting a card or a mistake asks first.
+
+Better questions.
+- Fifteen wrong answer keys in the textbooks are corrected, and your past answers to them are regraded.
+- Forty-three textbook questions that were wrong, out of date, unclear or missing their figure are gone.
+- In OpenMCAT's own questions, the right answer no longer stands out as the longest one.
+- Remove this question, under any answer, keeps one you do not trust from coming back.
+- Textbook formulas that showed up as code are typeset.
+
+Security and speed.
+- Other accounts on the same Mac can no longer read your study data through the app.
+- Animations written by the tutor cannot start programs, read the clipboard or read shared folders.
+- The home screen, history and progress load several times faster with a large collection.
+- Menus no longer run off the top of the window.
+
 ## 1.0.1
 
 - Updates come straight from the public releases. The app no longer looks for a GitHub sign-in on your Mac.

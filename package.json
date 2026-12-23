@@ -1,6 +1,6 @@
 {
   "name": "openmcat",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "author": "Oswald Snook",
   "type": "module",
@@ -23,7 +23,7 @@
     "@dagrejs/dagre": "^3.1.5",
     "exceljs": "^4.4.0",
     "fflate": "^0.8.4",
-    "katex": "0.16.47",
+    "katex": "0.19.1",
     "lucide-react": "^1.95.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
@@ -43,5 +43,10 @@
     "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "overrides": {
+    "katex": "0.19.1",
+    "unzipper": "0.12.5",
+    "uuid": "11.1.1"
   }
 }

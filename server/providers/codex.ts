@@ -66,9 +66,10 @@ const base = async () => ({ cwd: CWD, sandbox: "read-only", approvalPolicy: "nev
 async function turn(threadId: string, input: any[], extra: any, on: (m: string, p: any) => void, signal?: AbortSignal) {
   let turnId = "";
   await new Promise<void>((ok, no) => {
-    const stop = () => { if (turnId) rpc("turn/interrupt", { threadId, turnId }).catch(() => {}); };
+    let limit: Timer | undefined;
+    const stop = () => { if (turnId) rpc("turn/interrupt", { threadId, turnId }).catch(() => {}); limit ??= setTimeout(() => { loaded.delete(threadId); done(); }, 5000); }; // do not wait for ever for ChatGPT to confirm
     signal?.addEventListener("abort", stop);
-    const done = (e?: Error) => { listeners.delete(threadId); signal?.removeEventListener("abort", stop); e ? no(e) : ok(); };
+    const done = (e?: Error) => { clearTimeout(limit); listeners.delete(threadId); signal?.removeEventListener("abort", stop); e ? no(e) : ok(); };
     listeners.set(threadId, (m, p) => {
       if (m === "closed") return done(new Error(p.why));
       if (m === "turn/started") { turnId = p.turn.id; if (signal?.aborted) stop(); }
@@ -102,7 +103,7 @@ export const chatgpt: Provider = {
     const model = await pick(t.model);
     const config = { ...(await isolationConfig()), "mcp_servers.openmcat.url": t.mcpUrl, "mcp_servers.openmcat.default_tools_approval_mode": "approve", "mcp_servers.openmcat.tool_timeout_sec": 200, "mcp_servers.openmcat.required": true };
     let id = t.extId;
-    if (id && !loaded.has(id)) await rpc("thread/resume", { threadId: id, ...(await base()), config, baseInstructions: t.system }, 60000).then(() => loaded.add(id!), () => { id = null; });
+    if (id && !loaded.has(id)) await rpc("thread/resume", { threadId: id, ...(await base()), config, baseInstructions: t.system }, 60000).then(() => loaded.add(id!), (e: any) => { throw new Error(`Session not found (${e.message})`); }); // chat.ts then starts over with the conversation as text
     if (!id) { const r = await rpc("thread/start", { ...(await base()), config, baseInstructions: t.system, model }, 60000); id = r.thread.id as string; loaded.add(id); t.onExt(id); }
     const input = [{ type: "text", text: t.text, text_elements: [] }, ...t.images.map((path) => ({ type: "localImage", path }))];
     let last = "";

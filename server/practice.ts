@@ -1,6 +1,6 @@
 import { db, dayStart, now, uid } from "./db.ts";
 import { CATEGORIES, categoryById, sectionOf } from "../content/outline.ts";
-import { logMistake } from "./mistakes.ts";
+import { logMistake, scheduleWrite } from "./mistakes.ts";
 
 export type NewQ = { category?: string; stem: string; choices: string[]; answer: number; explanation?: string; passage_id?: string | null; skill?: number | null };
 export const hydrate = (r: any) => (r ? { ...r, choices: JSON.parse(r.choices) } : r);
@@ -37,13 +37,13 @@ export function pickQuestions(o: { category?: string; section?: string; count: n
   if (o.weak && !o.passages) { const w = weakTopics(6).map((x) => x.id).filter((x) => cats.includes(x)); if (w.length) cats = w; }
   if (!cats.length) return [];
   const rows = db.query(`SELECT q.id,q.category,q.passage_id,q.source, count(a.id) seen, coalesce(max(a.ts),0) last, coalesce(sum(a.correct),0) ok
-    FROM questions q LEFT JOIN attempts a ON a.question_id=q.id WHERE q.category IN (${cats.map(() => "?").join(",")}) AND (? IS NULL OR q.source LIKE ?) GROUP BY q.id`)
+    FROM questions q LEFT JOIN attempts a ON a.question_id=q.id WHERE q.off=0 AND q.category IN (${cats.map(() => "?").join(",")}) AND (? IS NULL OR q.source LIKE ?) GROUP BY q.id`)
     .all(...cats, o.source ?? null, `${o.source ?? ""}%`) as any[];
   const score = (r: any) => (r.seen ? 10 + (r.ok < r.seen ? 0 : 20) : 0) + (r.source.startsWith("OpenStax") ? 1.5 : 0) + Math.random() * 3;
   const by = new Map<string, any[]>();
   for (const r of rows.map((r) => ({ ...r, s: score(r) })).sort((a, b) => a.s - b.s)) by.set(r.category, [...(by.get(r.category) ?? []), r]);
   // A passage always comes with all its questions, in order
-  const whole = (p: string) => (db.query("SELECT id FROM questions WHERE passage_id=? ORDER BY id").all(p) as any[]).map((r) => r.id as number);
+  const whole = (p: string) => (db.query("SELECT id FROM questions WHERE passage_id=? AND off=0 ORDER BY id").all(p) as any[]).map((r) => r.id as number);
   const cars = cats.length === 1 && cats[0] === "CARS";
   if (cars || o.passages) {
     const ps = [...new Set(rows.filter((r) => r.passage_id && (cars ? r.category === "CARS" : r.category !== "CARS")).map((r) => ({ ...r, s: score(r) })).sort((a, b) => a.s - b.s).map((r) => r.passage_id as string))], out: number[] = [];
@@ -61,6 +61,8 @@ export function pickQuestions(o: { category?: string; section?: string; count: n
 export function answer(quizId: string | null, questionId: number, choice: number, ms = 0, unsure = false) {
   const q = hydrate(db.query("SELECT * FROM questions WHERE id=?").get(questionId));
   if (!q || !Number.isInteger(choice) || choice < 0 || choice >= q.choices.length) throw new Error("No such question or choice");
+  const z = quizId ? (db.query("SELECT question_ids FROM quizzes WHERE id=?").get(quizId) as any) : null;
+  if (quizId && !(z && JSON.parse(z.question_ids).includes(questionId))) throw new Error("That question is not in this quiz.");
   const prev = quizId && (db.query("SELECT * FROM attempts WHERE quiz_id=? AND question_id=?").get(quizId, questionId) as any);
   if (prev) return { correct: !!prev.correct, answer: q.answer, explanation: q.explanation };
   const correct = choice === q.answer;
@@ -88,25 +90,30 @@ export function submitExam(id: string, state: ExamState) {
       if (!ok) missed.push([q, picked]);
     }
     db.query("UPDATE quizzes SET state=?,finished=? WHERE id=?").run(JSON.stringify(state), now(), id);
+    for (const [q, picked] of missed) logMistake({ category: q.category, source: q.source, question: q.stem, my_answer: picked == null ? "(left blank)" : q.choices[picked], correct_answer: q.choices[q.answer], question_id: q.id, ...(picked == null ? { reason: "Ran out of time" } : {}) });
   })();
-  for (const [q, picked] of missed) logMistake({ category: q.category, source: q.source, question: q.stem, my_answer: picked == null ? "(left blank)" : q.choices[picked], correct_answer: q.choices[q.answer], question_id: q.id, ...(picked == null ? { reason: "Ran out of time" } : {}) });
+}
+// A question the student does not trust: never picked again, and left out of their results
+export function dropQuestion(id: number) {
+  if (!db.query("UPDATE questions SET off=2 WHERE id=? AND off=0").run(id).changes) return;
+  db.query("DELETE FROM mistakes WHERE question_id=? AND why='' AND fix=''").run(id); scheduleWrite();
 }
 
 // ---------- Redo queue: missed or unsure questions come back after 1, 3 and 7 days until answered surely three times ----------
 export function redoQueue() {
-  const rows = db.query("SELECT question_id id, correct, unsure, ts FROM attempts ORDER BY ts, id").all() as any[], m = new Map<number, { step: number; ts: number }>();
+  const rows = db.query("SELECT question_id id, correct, unsure, ts FROM attempts WHERE question_id NOT IN (SELECT id FROM questions WHERE off>0) ORDER BY ts, id").all() as any[], m = new Map<number, { step: number; ts: number }>();
   for (const r of rows) { const x = m.get(r.id); if (!r.correct || r.unsure) m.set(r.id, { step: 0, ts: r.ts }); else if (x) m.set(r.id, { step: x.step + 1, ts: r.ts }); }
   const open = [...m].filter(([, x]) => x.step < 3).map(([id, x]) => ({ id, due: dayStart(x.ts) + [1, 3, 7][x.step] * 864e5 })).sort((a, b) => a.due - b.due);
   return { due: open.filter((x) => x.due <= now()).map((x) => x.id), waiting: open.filter((x) => x.due > now()).length };
 }
 export const SKILLS: Record<string, string[]> = { science: ["Concepts and principles", "Reasoning and problem solving", "Research design", "Data and statistics"], CARS: ["Comprehension", "Reasoning within the text", "Reasoning beyond the text"] };
-export const bySkill = () => (db.query("SELECT q.category='CARS' cars, q.skill, count(*) n, sum(a.correct) ok, avg(a.ms) ms FROM attempts a JOIN questions q ON q.id=a.question_id WHERE q.skill IS NOT NULL GROUP BY 1,2").all() as any[]).map((r) => ({ ...r, name: SKILLS[r.cars ? "CARS" : "science"][r.skill - 1] }));
+export const bySkill = () => (db.query("SELECT q.category='CARS' cars, q.skill, count(*) n, sum(a.correct) ok, avg(a.ms) ms FROM attempts a JOIN questions q ON q.id=a.question_id WHERE q.skill IS NOT NULL AND q.off=0 GROUP BY 1,2").all() as any[]).map((r) => ({ ...r, name: SKILLS[r.cars ? "CARS" : "science"][r.skill - 1] }));
 
 // Accuracy is pulled toward 60% until there is enough evidence, so one miss does not mark a topic weak
 export function mastery() {
-  const at = Object.fromEntries((db.query("SELECT q.category c, count(*) n, sum(a.correct) ok FROM attempts a JOIN questions q ON q.id=a.question_id GROUP BY 1").all() as any[]).map((r) => [r.c, r]));
+  const at = Object.fromEntries((db.query("SELECT q.category c, count(*) n, sum(a.correct) ok FROM attempts a JOIN questions q ON q.id=a.question_id WHERE q.off=0 GROUP BY 1").all() as any[]).map((r) => [r.c, r]));
   const mi = Object.fromEntries((db.query("SELECT category c, count(*) n FROM mistakes WHERE status!='Fixed' GROUP BY 1").all() as any[]).map((r) => [r.c, r.n]));
-  const cd = Object.fromEntries((db.query("SELECT c.category c, count(*) n, sum(r.rating>1) ok FROM reviews r JOIN cards c ON c.id=r.card_id GROUP BY 1").all() as any[]).map((r) => [r.c, r]));
+  const cd = Object.fromEntries((db.query("SELECT c.category c, sum(r.n) n, sum(r.ok) ok FROM (SELECT card_id, count(*) n, sum(rating>1) ok FROM reviews GROUP BY card_id) r JOIN cards c ON c.id=r.card_id GROUP BY 1").all() as any[]).map((r) => [r.c, r]));
   const cf = Object.fromEntries((db.query("SELECT category c, level FROM confidence").all() as any[]).map((r) => [r.c, r.level]));
   return CATEGORIES.map((c) => {
     const a = at[c.id] ?? { n: 0, ok: 0 }, r = cd[c.id] ?? { n: 0, ok: 0 };
@@ -114,6 +121,6 @@ export function mastery() {
     return { ...c, answered: a.n, correct: a.ok, reviews: r.n, openMistakes: mi[c.id] ?? 0, confidence: cf[c.id] ?? null, estimate: (ok + 3) / (n + 5), evidence: n };
   });
 }
-export const weakTopics = (limit = 5) =>
-  mastery().filter((m) => m.evidence >= 1 || m.openMistakes || m.confidence === 1).map((m) => ({ ...m, need: (1 - m.estimate) * m.weight * (m.confidence === 1 ? 1.4 : m.confidence === 3 ? 0.8 : 1) + m.openMistakes })).sort((a, b) => b.need - a.need).slice(0, limit);
+export const weakTopics = (limit = 5, all = mastery()) =>
+  all.filter((m) => m.evidence >= 1 || m.openMistakes || m.confidence === 1).map((m) => ({ ...m, need: (1 - m.estimate) * m.weight * (m.confidence === 1 ? 1.4 : m.confidence === 3 ? 0.8 : 1) + m.openMistakes })).sort((a, b) => b.need - a.need).slice(0, limit);
 export { sectionOf };

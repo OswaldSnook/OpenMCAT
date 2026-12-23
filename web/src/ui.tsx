@@ -23,11 +23,18 @@ export const TopicOptions = ({ s, cars }: { s: State; cars?: boolean }) => <>{s.
 
 // ---------- Popover menu ----------
 export function Menu({ label, face, children, up, right, width = 220, className = "pick", icon }: { label: string; face: ReactNode; children: (close: () => void) => ReactNode; up?: boolean; right?: boolean; width?: number; className?: string; icon?: boolean }) {
-  const [open, setOpen] = useState(false), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), [fix, setFix] = useState(0), close = () => { setOpen(false); btn.current?.focus(); };
+  const [open, setOpen] = useState(false), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), [fix, setFix] = useState(0), [fit, setFit] = useState<{ up: boolean; max?: number }>({ up: !!up }), close = () => { setOpen(false); btn.current?.focus(); };
+  // Opens where there is room, and scrolls when neither side has enough
+  useLayoutEffect(() => {
+    if (!open) return setFit({ up: !!up });
+    let box: HTMLElement | null = btn.current!.parentElement; while (box && !/auto|scroll|hidden|clip/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const b = btn.current!.getBoundingClientRect(), c = box?.getBoundingClientRect(), h = pop.current!.scrollHeight, above = b.top - Math.max(c?.top ?? 0, 0) - 14, below = Math.min(c?.bottom ?? innerHeight, innerHeight) - b.bottom - 14;
+    const to = up ? !(above < h && below > above) : below < h && above > below, room = to ? above : below; setFit({ up: to, max: room < h ? Math.max(120, room) : undefined });
+  }, [open]);
   useLayoutEffect(() => { if (!open) return; const p = pop.current!, r = p.getBoundingClientRect(); setFix(r.right > innerWidth - 8 ? innerWidth - 8 - r.right : r.left < 8 ? 8 - r.left : 0); (p.querySelector<HTMLElement>("input,[aria-checked=true]") ?? p.querySelector<HTMLElement>("[role^=menuitem]"))?.focus({ preventScroll: true }); p.querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest" }); return () => setFix(0); }, [open]);
   const key = (e: React.KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); } if (e.key === "Tab") return setOpen(false); if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault(); const l = [...pop.current!.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)")], i = l.indexOf(document.activeElement as HTMLElement); l[(i + (e.key === "ArrowDown" ? 1 : l.length - 1) + (i < 0 && e.key === "ArrowUp" ? 1 : 0)) % l.length]?.focus(); };
   return <div className="menu-at"><button ref={btn} type="button" title={label} aria-label={icon ? label : undefined} aria-haspopup="menu" aria-expanded={open} className={className} onClick={() => setOpen(!open)}>{face}</button>
-    {open && <><div className="away" onClick={() => setOpen(false)} /><div ref={pop} role="menu" aria-label={label} className={`popover ${up ? "up" : ""} ${right ? "right" : ""}`} style={{ width, marginLeft: fix }} onKeyDown={key}>{children(close)}</div></>}</div>;
+    {open && <><div className="away" onClick={() => setOpen(false)} /><div ref={pop} role="menu" aria-label={label} className={`popover ${fit.up ? "up" : ""} ${right ? "right" : ""}`} style={{ width, marginLeft: fix, ...(fit.max ? { maxHeight: fit.max, overflowY: "auto" } : {}) }} onKeyDown={key}>{children(close)}</div></>}</div>;
 }
 export const Item = ({ on, icon, name, hint, bad, ...p }: { on?: boolean; icon?: ReactNode; name: ReactNode; hint?: ReactNode; bad?: boolean } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "name">) => <button type="button" tabIndex={-1} role={on == null ? "menuitem" : "menuitemradio"} aria-checked={on} {...p} className={`item ${bad ? "bad" : ""}`}>{icon}<span>{name}{hint && <small>{hint}</small>}</span>{on && <Check size={14} />}</button>;
 // Search inside a menu, for long lists such as topics
@@ -37,10 +44,11 @@ export function TopicMenu({ s, value, set, face, up, cars = true }: { s: State; 
 }
 
 export function Dialog({ title, onClose, children, wide, className = "" }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDialogElement>(null), typed = useRef(false);
+  const shut = () => { if (!typed.current || confirm("Close without saving what you typed?")) onClose(); }; // a stray click must not lose a long entry
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`} aria-label={title} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
-    <div className="dlg"><header><h2>{title}</h2><IconBtn label="Close" onClick={onClose}><X size={16} /></IconBtn></header>{children}</div></dialog>;
+  return <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`} aria-label={title} onInput={(e) => { if ((e.target as HTMLElement).closest("form")) typed.current = true; }} onSubmit={() => { typed.current = false; }} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); shut(); }} onMouseDown={(e) => { if (e.target === ref.current) shut(); }}>
+    <div className="dlg"><header><h2>{title}</h2><IconBtn label="Close" onClick={shut}><X size={16} /></IconBtn></header>{children}</div></dialog>;
 }
 export function pickFiles(accept: string, multiple = false): Promise<File[]> {
   return new Promise((ok) => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...(i.files ?? [])]); i.click(); });
@@ -50,3 +58,9 @@ export const Bar = ({ value, section, label }: { value: number; section?: string
 export const ago = (t: number) => { const m = (Date.now() - t) / 6e4; return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
 export const plural = (n: number, w: string) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 export const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+// First click asks, second click does it
+export function Sure({ label, ask, icon, onYes }: { label: string; ask: string; icon?: ReactNode; onYes: () => void }) {
+  const [sure, set] = useState(false);
+  return sure ? <Btn kind="danger" autoFocus onBlur={() => set(false)} onClick={onYes}>{ask}</Btn> : icon ? <IconBtn label={label} onClick={() => set(true)}>{icon}</IconBtn> : <Btn onClick={() => set(true)}>{label}</Btn>;
+}
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

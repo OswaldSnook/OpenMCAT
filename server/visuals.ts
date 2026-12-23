@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, basename } from "node:path";
 import { DATA, ROOT, VIDEOS, db, now, uid } from "./db.ts";
@@ -37,15 +37,19 @@ export function addInteractive(title: string, model: string, params: any, chat: 
 // ---------- Manim ----------
 const BLOCKED = /\b(?:import\s+(?!manim\b|numpy\b|math\b)\w+|from\s+(?!manim\b|numpy\b|math\b|omc\b)\w+(?=\s+import)|(?:exec|eval|open|compile|globals|getattr|setattr|input|breakpoint|vars|locals)\s*\()|__\w+__/;
 export function checkCode(code: string): string | null {
-  const m = code.replace(/#.*$/gm, "").match(BLOCKED);
+  const src = code.replace(/#.*$/gm, ""), m = src.match(BLOCKED);
+  for (const [, list] of src.matchAll(/(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)/gm)) for (const x of list.split(",")) if (!/^(manim|numpy|math)$/.test(x.trim().split(/\s|\./)[0])) return `Not allowed in a scene: "import ${x.trim()}". Import only manim, numpy, math and omc.`;
   if (m) return `Not allowed in a scene: "${m[0].trim()}". Import only manim, numpy, math and omc.`;
   if (!/class\s+\w+\s*\(\s*\w*Scene\s*\)/.test(code)) return "Define one class that extends Scene (or StudyScene from omc).";
   return null;
 }
-// Model-written Python runs with no network and can write only to its own render folder
-const profile = (dir: string) => `(version 1)(allow default)(deny network*)(deny file-write*)
+// Model-written Python runs with no network, cannot start or talk to other programs, and can write only to its own render folder
+const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+const profile = (dir: string) => `(version 1)(allow default)(deny network*)(deny file-write*)(deny mach-lookup)(deny appleevent-send)(deny process-exec*)
+(allow process-exec* (literal "${PY}") (literal "${real(PY)}"))
+(allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer") (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow file-write* (subpath "${dir}") (subpath "/dev"))
-(deny file-read* (subpath "${homedir()}"))
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "${homedir()}"))
 (allow file-read* (subpath "${LIB}") (subpath "${VENV}") (subpath "${dir}") (subpath "${homedir()}/.local/share/uv") (subpath "${homedir()}/Library/Fonts"))
 (allow file-read-metadata)`;
 

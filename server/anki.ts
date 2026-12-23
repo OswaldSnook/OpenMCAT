@@ -26,11 +26,12 @@ export function mdToAnki(md: string): string {
   return s.replace(/\u0001(\d+)\u0001/g, (_, i) => hold[+i]);
 }
 
+const unescape = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } }; // "100%.png" is a fine file name
 export function ankiToMd(h: string, media: (f: string) => string): string {
   return h
     .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
     .replace(/\[sound:[^\]]*\]/g, "")
-    .replace(/<img[^>]*?src=["']?([^"'>\s]+)["']?[^>]*>/gi, (_, f) => `\n\n![](${media(decodeURIComponent(f.replace(/&amp;/g, "&")))})\n\n`)
+    .replace(/<img[^>]*?src=["']?([^"'>\s]+)["']?[^>]*>/gi, (_, f) => `\n\n![](${media(unescape(f.replace(/&amp;/g, "&")))})\n\n`)
     .replace(/\[latex\]([\s\S]*?)\[\/latex\]/g, "$1").replace(/\[\$\$\]([\s\S]*?)\[\/\$\$\]/g, "$$$$$1$$$$").replace(/\[\$\]([\s\S]*?)\[\/\$\]/g, "$$$1$$")
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, x) => `$${x.trim()}$`).replace(/\\\[([\s\S]*?)\\\]/g, (_, x) => `$$${x.trim()}$$`)
     .replace(/<\/?(b|strong)(\s[^>]*)?>/gi, "**").replace(/<\/?(i|em)(\s[^>]*)?>/gi, "*")
@@ -58,8 +59,8 @@ function readMediaMap(raw: Uint8Array, zstd: boolean): Record<string, string> {
 }
 
 export function importApkg(file: Uint8Array) {
-  let z: Record<string, Uint8Array>;
-  try { z = unzipSync(file, { filter: (f) => /^(collection\.|media$)/.test(f.name) }); } catch { throw new Error("That file is not an Anki package."); }
+  let z: Record<string, Uint8Array>, size = 0; const fits = (f: { originalSize: number }) => { if ((size += f.originalSize) > 3e9) throw new Error("too big"); return true; };
+  try { z = unzipSync(file, { filter: (f) => /^(collection\.|media$)/.test(f.name) && fits(f) }); } catch { if (size > 3e9) throw new Error("That deck unpacks to more than 3 GB. Export a smaller one from Anki."); throw new Error("That file is not an Anki package."); }
   const zstd = !!z["collection.anki21b"];
   const raw = zstd ? new Uint8Array(Bun.zstdDecompressSync(z["collection.anki21b"])) : z["collection.anki21"] ?? z["collection.anki2"];
   if (!raw) throw new Error("No Anki collection found in that file.");
@@ -82,7 +83,7 @@ export function importApkg(file: Uint8Array) {
       for (const [id, m] of Object.entries<any>(JSON.parse(c.models))) models[id] = { name: m.name, cloze: m.type === 1, fields: m.flds.map((f: any) => f.name), tmpl: m.tmpls.map((t: any) => ({ q: t.qfmt, a: t.afmt })) };
     }
     const map = z.media ? readMediaMap(z.media, zstd) : {};
-    const pics = new Set(Object.entries(map).filter(([, v]) => IMG.test(v)).map(([k]) => k)); if (pics.size) Object.assign(z, unzipSync(file, { filter: (f) => pics.has(f.name) }));
+    const pics = new Set(Object.entries(map).filter(([, v]) => IMG.test(v)).map(([k]) => k)); if (pics.size) Object.assign(z, unzipSync(file, { filter: (f) => pics.has(f.name) && fits(f) }));
     const key = Object.fromEntries(Object.entries(map).map(([k, v]) => [v, k])), saved = new Map<string, string>();
     const media = (f: string) => {
       if (/^https?:/.test(f)) return f;
@@ -98,7 +99,7 @@ export function importApkg(file: Uint8Array) {
     const rows = a.query("SELECT c.id cid, c.ord, c.did, c.type ctype, c.queue, c.ivl, c.factor, c.due, c.reps, c.lapses, n.guid, n.mid, n.flds, n.tags, (SELECT max(id) FROM revlog WHERE cid=c.id) last FROM cards c JOIN notes n ON n.id=c.nid").all() as any[];
     const crt = (a.query("SELECT crt FROM col").get() as any).crt * 1000;
     const ins = db.query(`INSERT INTO cards(guid,deck,front,back,type,tags,category,source,due,state,fsrs,suspended,created,anki_id,anki_ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(guid) DO UPDATE SET front=excluded.front,back=excluded.back,tags=excluded.tags,anki_id=excluded.anki_id,anki_ts=coalesce(anki_ts,excluded.anki_ts)`);
+      ON CONFLICT(guid) DO UPDATE SET front=iif(dirty=1,front,excluded.front),back=iif(dirty=1,back,excluded.back),tags=excluded.tags,anki_id=excluded.anki_id,anki_ts=coalesce(anki_ts,excluded.anki_ts)`);
     const had = db.query("SELECT 1 FROM cards WHERE guid=?");
     let added = 0, updated = 0; const deckNames = new Set<string>();
     db.transaction(() => {

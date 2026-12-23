@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA, db, now } from "../server/db.ts";
 import { BOOKS, WIKI, CATEGORIES } from "../content/outline.ts";
+import { correct } from "../server/seed.ts";
 import { parseXml, find, findAll, child, text, block, inlineMd, type Node } from "./cnxml.ts";
 
 const SRC = process.env.OPENSTAX_SRC ?? join(DATA, "sources");
@@ -132,7 +133,7 @@ async function wiki() {
   console.log(`  Wikipedia: ${ok} new articles, ${have.size} already here${failed.length ? `, missing: ${failed.join(", ")}` : ""}`);
 }
 
-if (only !== "wiki") await books();
+if (only !== "wiki") { await books(); correct(); }
 if (only !== "books") await wiki();
 db.run("INSERT INTO sections_fts(sections_fts) VALUES('rebuild')");
 console.log("Library ready.");

@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { BookOpen, CalendarCheck, Check, CircleUser, Info, Keyboard, Moon, Palette as Paint, Plug, Search, Shapes, Sun, SunMoon, X } from "lucide-react";
-import { api, attempt, toast, type ProviderInfo, type State } from "./api";
+import { Archive, BookOpen, CalendarCheck, Check, CircleUser, Info, Keyboard, Moon, Palette as Paint, Plug, Search, Shapes, Sun, SunMoon, X } from "lucide-react";
+import { api, attempt, toast, useApi, type ProviderInfo, type State } from "./api";
 import { Connect } from "./connect";
 import { Shortcuts } from "./palette";
 import { native, useUpdate } from "./store";
 import { THEMES, contrast } from "./themes";
-import { Btn, IconBtn, Loading, Switch } from "./ui";
+import { Btn, Err, IconBtn, Loading, Switch, ago } from "./ui";
 import { useEffect, useRef } from "react";
 
 export const DAYS = ["S", "M", "T", "W", "T", "F", "S"], DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -19,7 +19,13 @@ const Row = ({ name, about, children }: { name: string; about?: ReactNode; child
 // A tiny drawing of the app in the theme's own colors
 export const Preview = ({ c, half }: { c: string[]; half?: string[] }) => <span className="prev">{[c, ...(half ? [half] : [])].map((t, i) => <span key={i} className={i ? "half" : ""} style={{ background: t[0] }}><i style={{ background: t[1] }}>{[t[4], t[4], t[5], t[4]].map((k, j) => <u key={j} style={{ background: k, opacity: j === 2 ? 1 : 0.45, width: `${[62, 44, 70, 52][j]}%` }} />)}</i><i><u style={{ background: t[5], opacity: 0.3, width: "38%", marginLeft: "auto" }} /><u style={{ background: t[3], opacity: 0.75, width: "78%" }} /><u style={{ background: t[4], opacity: 0.5, width: "58%" }} /><s style={{ background: t[2], borderColor: `${t[4]}44` }} /></i></span>)}</span>;
 
-const SECTIONS: [string, string, any, string][] = [["accounts", "Accounts", CircleUser, "sign in chatgpt claude login plan ai"], ["plan", "Study plan", CalendarCheck, "exam date days hours target score cards per day handwriting"], ["connect", "Anki, UWorld, Sheets", Plug, "anki uworld google sheets excel csv import export sync spreadsheet"], ["look", "Appearance", Paint, "theme dark light color mode"], ["tutor", "Tutor and library", BookOpen, "openstax textbook sources privacy"], ["animations", "Animations", Shapes, "manim 3blue1brown video"], ["keys", "Shortcuts", Keyboard, "keyboard"], ["about", "About", Info, "credits license version"]];
+const SECTIONS: [string, string, any, string][] = [["accounts", "Accounts", CircleUser, "sign in chatgpt claude login plan ai"], ["plan", "Study plan", CalendarCheck, "exam date days hours target score cards per day handwriting"], ["connect", "Anki, UWorld, Sheets", Plug, "anki uworld google sheets excel csv import export sync spreadsheet"], ["backups", "Backups", Archive, "backup restore undo lost data copy history"], ["look", "Appearance", Paint, "theme dark light color mode"], ["tutor", "Tutor and library", BookOpen, "openstax textbook sources privacy"], ["animations", "Animations", Shapes, "manim 3blue1brown video"], ["keys", "Shortcuts", Keyboard, "keyboard"], ["about", "About", Info, "credits license version"]];
+function Backups() {
+  const { data, error, reload } = useApi<{ name: string; at: number; size: number; kind: string }[]>("/backups"), [busy, setBusy] = useState(false);
+  const back = async (b: { name: string; at: number }) => { if (!confirm(`Go back to ${new Date(b.at).toLocaleString()}? Everything you did after that is set aside in a new backup first.`)) return; setBusy(true); if (await attempt(() => api("/backups/restore", "POST", { name: b.name }))) location.reload(); else setBusy(false); };
+  return <><Row name="Back up now" about="A copy of your cards, reviews, answers, mistakes, notes, chats and plan is made every day and kept on this Mac. Photos are not in the copies."><Btn disabled={busy} onClick={async () => { setBusy(true); await attempt(() => api("/backups", "POST"), "Backed up."); await reload(); setBusy(false); }}>Back up</Btn></Row>
+    {error && <Err retry={reload}>{error}</Err>}{!data ? !error && <Loading /> : !data.length ? <p className="dim">No backups yet. The first one is made shortly after the app opens.</p> : data.map((b) => <Row key={b.name} name={new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} about={`${b.kind}, ${(b.size / 1e6).toFixed(1)} MB, ${ago(b.at) === "now" ? "just now" : `${ago(b.at)} ago`}`}><Btn disabled={busy} onClick={() => back(b)}>Restore</Btn></Row>)}</>;
+}
 // Shown in the Mac app only: the browser version is updated by hand
 function Updates() {
   const u = useUpdate(); useEffect(() => native("update"), []); if (!u) return null;
@@ -38,6 +44,7 @@ export function Settings({ s, providers, at, onClose }: { s: State; providers: P
       <Row name="Study days"><DayPicker value={v.study_days || "1,2,3,4,5,6"} set={(d) => replan({ study_days: d })} /></Row><Row name="Hours on a study day"><select aria-label="Hours on a study day" value={v.hours_per_day || "3"} onChange={(e) => replan({ hours_per_day: e.target.value })}>{["1", "2", "3", "4", "5", "6", "8"].map((h) => <option key={h}>{h}</option>)}</select></Row>
       <Row name="Target score" about="Drawn on your score chart."><input type="number" aria-label="Target score" min={472} max={528} placeholder="472–528" defaultValue={v.target_score ?? ""} onBlur={(e) => e.target.value !== (v.target_score ?? "") && save({ target_score: e.target.value })} /></Row><Row name="New cards per day"><input type="number" aria-label="New cards per day" min={0} max={500} defaultValue={v.new_per_day ?? "20"} onBlur={(e) => e.target.value !== (v.new_per_day ?? "20") && save({ new_per_day: e.target.value || "20" })} /></Row></>,
     connect: <Connect s={s} />,
+    backups: <Backups />,
     look: <><h3>Mode</h3><div className="modes">{([["", "System", SunMoon], ["light", "Light", Sun], ["dark", "Dark", Moon]] as const).map(([k, n, I]) => <button type="button" key={k} aria-pressed={(v.theme ?? "") === k} onClick={() => save({ theme: k })}>{k === "" ? <Preview c={theme.light} half={theme.dark} /> : <Preview c={theme[k]} />}<span><I size={13} />{n}</span></button>)}</div>
       <h3>Theme</h3><div className="themes">{THEMES.map((t) => { const c = dark ? t.dark : t.light, on = theme.id === t.id; return <button type="button" key={t.id} aria-pressed={on} onClick={() => save({ look: t.id })}><i style={{ background: c[0], borderColor: contrast(c[0], theme[dark ? "dark" : "light"][2]) < 1.2 ? "var(--line2)" : "transparent" }}><u style={{ background: c[5] }} /></i>{t.name}{on && <Check size={14} />}</button>; })}</div></>,
     tutor: <><Row name="Let the tutor read OpenStax textbooks" about="Off by default. OpenStax says its books may not be fed into generative AI products without permission, but allows AI-assisted personal, noncommercial study. If you turn this on, check that your AI account does not use chats for training. With it off, the tutor still points you to the right section and uses Wikipedia as reference."><Switch label="Let the tutor read OpenStax textbooks" on={v.share_openstax === "1"} set={(b) => save({ share_openstax: b ? "1" : "0" })} /></Row>

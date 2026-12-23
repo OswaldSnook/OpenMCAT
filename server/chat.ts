@@ -1,4 +1,4 @@
-import { db, getMeta, now, uid } from "./db.ts";
+import { db, getMeta, isoDay, now, uid } from "./db.ts";
 import { CATEGORIES } from "../content/outline.ts";
 import { providers } from "./providers/index.ts";
 import { emit } from "./bus.ts";
@@ -29,16 +29,27 @@ Teaching
 
 Content categories: ${CATEGORIES.map((c) => `${c.id} ${c.title}`).join("; ")}.
 Skills tested: about half of science questions sit on passages with data, so practice reasoning as well as facts.
-Exam date: ${getMeta("exam_date") || "not set"}. Today: ${new Date().toLocaleDateString("en-CA")}.`;
+Exam date: ${getMeta("exam_date") || "not set"}. Today: ${isoDay()}.`;
 
 export const listChats = () => (db.query("SELECT id,title,provider,model,effort,mode,pinned,category,created,updated FROM chats ORDER BY updated DESC").all() as any[]).map((c) => ({ ...c, running: running.has(c.id) }));
 export const getChat = (id: string) => {
   const c = db.query("SELECT * FROM chats WHERE id=?").get(id) as any;
   return c && { ...c, running: running.has(id), messages: (db.query("SELECT * FROM messages WHERE chat_id=? ORDER BY created, rowid").all(id) as any[]).map((m) => ({ ...m, meta: JSON.parse(m.meta ?? "null"), parts: running.get(id)?.id === m.id ? running.get(id)!.parts : JSON.parse(m.parts) })) };
 };
-const running = new Map<string, { id: string; parts: Part[]; abort: AbortController }>();
+const running = new Map<string, { id: string; parts: Part[]; abort: AbortController; save: () => void }>();
+export const isRunning = (id?: string) => (id ? running.has(id) : running.size > 0);
 export const stopChat = (id: string) => running.get(id)?.abort.abort();
-export const stopAll = () => running.forEach((r) => r.abort.abort());
+// Called on the way out: keep what was written so far
+const CUT = { type: "error", text: "OpenMCAT closed before this answer finished." } as const;
+export const stopAll = () => running.forEach((r) => { r.parts.push(CUT); r.save(); r.abort.abort(); });
+// After a crash there was no way out. A finished answer always has its meta.
+export function recoverChats() {
+  for (const m of db.query("SELECT id,parts FROM messages m WHERE role='assistant' AND meta IS NULL AND created=(SELECT max(created) FROM messages WHERE chat_id=m.chat_id)").all() as any[]) {
+    const parts: Part[] = JSON.parse(m.parts); if (parts[parts.length - 1]?.type === "error") continue;
+    for (const p of parts) if (p.type === "tool" && p.status === "running") p.status = "failed";
+    db.query("UPDATE messages SET parts=? WHERE id=?").run(JSON.stringify([...parts, CUT]), m.id);
+  }
+}
 
 export function sendMessage(o: { chatId?: string; text: string; images?: string[]; provider: string; model?: string; effort?: string; mode?: string; category?: string }, mcpUrl: (chat: string) => string) {
   const p = providers[o.provider]; if (!p) throw new Error("Unknown AI provider");
@@ -52,37 +63,39 @@ export function sendMessage(o: { chatId?: string; text: string; images?: string[
   const id = chat?.id ?? uid(), mode = o.mode && MODES[o.mode] ? o.mode : "tutor";
   if (!chat) db.query("INSERT INTO chats(id,title,provider,model,effort,mode,created,updated,category) VALUES(?,?,?,?,?,?,?,?,?)").run(id, (text || "Photo").replace(/\s+/g, " ").slice(0, 60), o.provider, o.model ?? null, o.effort ?? null, mode, now(), now(), topic?.id ?? null);
   // The provider keeps its own history. After a switch, hand the conversation over as text.
-  let ext = chat?.ext_provider === o.provider && chat?.mode === mode ? chat.ext_id : null, prompt = text;
-  if (chat && !ext) {
-    const past = (db.query("SELECT role,parts FROM messages WHERE chat_id=? ORDER BY created, rowid").all(id) as any[]).map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${JSON.parse(m.parts).map((x: Part) => (x.type === "text" ? x.text : x.type === "tool" ? `[used ${x.name}]` : "")).join(" ")}`).join("\n\n").slice(-24000);
-    if (past) prompt = `Earlier in this conversation:\n<conversation>\n${past}\n</conversation>\n\nThe student now says:\n${text}`;
-  }
-  if (!chat && topic) prompt = `<app_note>The student chose this topic for the session: ${topic.id} ${topic.title}.</app_note>\n\n${prompt}`;
-  const results = chat && sinceLast(id); if (results) prompt = `<app_note>${results}</app_note>\n\n${prompt}`;
+  const ext = chat?.ext_provider === o.provider && chat?.mode === mode ? chat.ext_id : null;
+  const past = !chat ? "" : (db.query("SELECT role,parts FROM messages WHERE chat_id=? ORDER BY created, rowid").all(id) as any[]).map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${JSON.parse(m.parts).map((x: Part) => (x.type === "text" ? x.text : x.type === "tool" ? `[used ${x.name}]` : "")).join(" ")}`).join("\n\n").slice(-24000);
+  const results = chat && sinceLast(id);
+  const compose = (known: boolean) => {
+    let prompt = !known && past ? `Earlier in this conversation:\n<conversation>\n${past}\n</conversation>\n\nThe student now says:\n${text}` : text;
+    if (!chat && topic) prompt = `<app_note>The student chose this topic for the session: ${topic.id} ${topic.title}.</app_note>\n\n${prompt}`;
+    return results ? `<app_note>${results}</app_note>\n\n${prompt}` : prompt;
+  };
   db.query("UPDATE chats SET provider=?,model=?,effort=?,mode=?,updated=? WHERE id=?").run(o.provider, o.model ?? null, o.effort ?? null, mode, now(), id);
   const add = db.query("INSERT INTO messages(id,chat_id,role,parts,created) VALUES(?,?,?,?,?)"), t = now();
   add.run(uid(), id, "user", JSON.stringify([...images.map((url) => ({ type: "image", url })), ...(text ? [{ type: "text", text }] : [])]), t);
-  const run = { id: uid(), parts: [] as Part[], abort: new AbortController() };
+  const run = { id: uid(), parts: [] as Part[], abort: new AbortController(), save: () => { saved = now(); db.query("UPDATE messages SET parts=? WHERE id=?").run(JSON.stringify(run.parts), run.id); } }; let saved = 0;
   add.run(run.id, id, "assistant", "[]", t + 1);
   running.set(id, run);
   const push = (e: any) => emit({ type: "chat", chat: id, message: run.id, ...e });
-  const save = () => db.query("UPDATE messages SET parts=? WHERE id=?").run(JSON.stringify(run.parts), run.id);
   (async () => {
     emit({ type: "chats" });
     const setExt = (x: string) => db.query("UPDATE chats SET ext_id=?,ext_provider=? WHERE id=?").run(x, o.provider, id);
     try {
-      await p.run({ chatId: id, extId: ext, model: o.model || null, effort: o.effort || null, system: system(mode), text: prompt || "Look at this photo.", images: paths, mcpUrl: mcpUrl(id), signal: run.abort.signal, onExt: setExt,
+      const go = (ext: string | null) => p.run({ chatId: id, extId: ext, model: o.model || null, effort: o.effort || null, system: system(mode), text: compose(!!ext) || "Look at this photo.", images: paths, mcpUrl: mcpUrl(id), signal: run.abort.signal, onExt: setExt,
         on: (e) => {
-          if (e.type === "text") { const l = run.parts[run.parts.length - 1]; if (l?.type === "text") l.text += e.text; else run.parts.push({ type: "text", text: e.text.trimStart() }); push({ event: "text", text: e.text }); }
+          if (e.type === "text") { const l = run.parts[run.parts.length - 1]; if (l?.type === "text") l.text += e.text; else run.parts.push({ type: "text", text: e.text.trimStart() }); push({ event: "text", text: e.text }); if (now() - saved > 2000) run.save(); }
           else if (e.type === "thinking") push({ event: "thinking" });
-          else { const x = run.parts.find((q) => q.type === "tool" && q.id === e.id) as any; if (x) x.status = e.status; else run.parts.push({ type: "tool", id: e.id, name: e.name, status: e.status, input: slim(e.input) }); save(); push({ event: "parts", parts: run.parts }); }
+          else { const x = run.parts.find((q) => q.type === "tool" && q.id === e.id) as any; if (x) x.status = e.status; else run.parts.push({ type: "tool", id: e.id, name: e.name, status: e.status, input: slim(e.input) }); run.save(); push({ event: "parts", parts: run.parts }); }
         } });
+      // AI programs forget old sessions. Start a new one and hand the conversation over.
+      await go(ext).catch((e: any) => { if (ext && !run.parts.length && !run.abort.signal.aborted && /no (conversation|session|thread|rollout) found|(conversation|session|thread) not found|session expired/i.test(e.message)) return go(null); throw e; });
       if (run.abort.signal.aborted) run.parts.push({ type: "error", text: "Stopped." });
       else if (!run.parts.length) run.parts.push({ type: "error", text: "No answer came back. Try again." });
     } catch (e: any) { run.parts.push({ type: "error", text: e.message ?? String(e) }); }
     for (const q of run.parts) if (q.type === "tool" && q.status === "running") q.status = "failed";
     const meta = { provider: o.provider, model: o.model ?? null, effort: o.effort || null, mode, ms: now() - t };
-    save(); db.query("UPDATE messages SET meta=? WHERE id=?").run(JSON.stringify(meta), run.id); db.query("UPDATE chats SET updated=? WHERE id=?").run(now(), id);
+    run.save(); db.query("UPDATE messages SET meta=? WHERE id=?").run(JSON.stringify(meta), run.id); db.query("UPDATE chats SET updated=? WHERE id=?").run(now(), id);
     running.delete(id);
     push({ event: "done", parts: run.parts, meta }); emit({ type: "chats" });
   })();

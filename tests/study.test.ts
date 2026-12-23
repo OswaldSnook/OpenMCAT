@@ -96,18 +96,18 @@ test("scene code check", () => {
   for (const bad of ["import os", "from subprocess import run", "open('x')", "().__class__", "eval('1')"]) expect(V.checkCode(`${bad}\nclass A(Scene):\n  pass`)).toContain("Not allowed");
 });
 
-test.if(process.platform === "darwin" && V.manimReady())("sandbox blocks network, home folder reads and outside writes", async () => {
+test.if(process.platform === "darwin" && V.manimReady())("sandbox blocks network, home folder reads, outside writes and signals to other programs", async () => {
   const out = join(dir, "escaped.txt"), code = `from manim import *
-import numpy as np, socket, pathlib, subprocess
+import numpy as np, socket, pathlib, subprocess, os
 class A(Scene):
   def construct(self):
     r = []
-    for f in (lambda: subprocess.run(["/usr/bin/pbpaste"]), lambda: subprocess.run(["/bin/echo", "hi"]), lambda: subprocess.run(["/usr/bin/open", "-h"]), lambda: list(pathlib.Path("/Users/Shared").iterdir()), lambda: socket.create_connection(("127.0.0.1", 4600), 2), lambda: pathlib.Path(${JSON.stringify(out)}).write_text("x"), lambda: list(pathlib.Path(${JSON.stringify(process.env.HOME + "/Documents")}).iterdir()), lambda: pathlib.Path("${process.env.HOME}/.codex/auth.json").read_bytes()):
+    for f in (lambda: subprocess.run(["/usr/bin/pbpaste"]), lambda: subprocess.run(["/bin/echo", "hi"]), lambda: subprocess.run(["/usr/bin/open", "-h"]), lambda: list(pathlib.Path("/Users/Shared").iterdir()), lambda: socket.create_connection(("127.0.0.1", 4600), 2), lambda: pathlib.Path(${JSON.stringify(out)}).write_text("x"), lambda: list(pathlib.Path(${JSON.stringify(process.env.HOME + "/Documents")}).iterdir()), lambda: pathlib.Path("${process.env.HOME}/.codex/auth.json").read_bytes(), lambda: os.kill(${process.pid}, 0)):
       try: f(); r.append("open")
       except PermissionError: r.append("blocked")
     raise RuntimeError(",".join(r) + " Error")
 `; // calls run() directly, so it tests the sandbox without the static check
-  const r = await V.run("sandboxtest", code); expect(r.error).toContain(Array(8).fill("blocked").join(",")); expect(existsSync(out)).toBe(false);
+  const r = await V.run("sandboxtest", code); expect(r.error).toContain(Array(9).fill("blocked").join(",")); expect(existsSync(out)).toBe(false);
 }, 60000);
 
 test("textbook formulas that the typesetter used to reject", async () => {

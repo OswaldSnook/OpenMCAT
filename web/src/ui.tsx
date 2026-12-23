@@ -1,4 +1,4 @@
-import { Component, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
 import type { State } from "./api";
@@ -54,12 +54,29 @@ export function TopicMenu({ s, value, set, face, up, cars = true }: { s: State; 
   return <Menu label="Topic" face={face} up={up} width={340}>{(close) => { const pick = (id: string | null) => { set(id); setQ(""); close(); }, k = q.trim().toLowerCase(), list = s.categories.filter((c) => (cars || c.id !== "CARS") && (!k || `${c.id} ${c.title}`.toLowerCase().includes(k))); return <><input type="search" className="pop-search" placeholder="Find a topic" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); pick(list[0].id); } }} /><div className="pop-list">{!k && <Item on={!value} name="Any topic" onClick={() => pick(null)} />}{s.sections.map((x) => { const l = list.filter((c) => c.section === x.id); return l.length ? <section key={x.id}><h3>{x.short}</h3>{l.map((c) => <Item key={c.id} on={value === c.id} icon={<i className={`dot s-${c.section}`} />} name={c.title} onClick={() => pick(c.id)} />)}</section> : null; })}{!list.length && <p className="dim">No topic matches.</p>}</div></>; }}</Menu>;
 }
 
+// Forms with something typed in them. Shortcuts that would close one ask first.
+const unsaved = new Set<{ current: boolean }>();
+export const mayLeave = () => ![...unsaved].some((t) => t.current) || confirm("Close without saving what you typed?");
 export function Dialog({ title, onClose, children, wide, className = "" }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null), typed = useRef(false);
   const shut = () => { if (!typed.current || confirm("Close without saving what you typed?")) onClose(); }; // a stray click must not lose a long entry
-  useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
+  useEffect(() => { const d = ref.current!; d.showModal(); d.querySelector<HTMLElement>("[data-first]")?.focus(); unsaved.add(typed); return () => { unsaved.delete(typed); d.close(); }; }, []);
   return <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`} aria-label={title} onInput={(e) => { if ((e.target as HTMLElement).closest("form")) typed.current = true; }} onSubmit={() => { typed.current = false; }} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); shut(); }} onMouseDown={(e) => { if (e.target === ref.current) shut(); }}>
     <div className="dlg"><header><h2>{title}</h2><IconBtn label="Close" onClick={shut}><X size={16} /></IconBtn></header>{children}</div></dialog>;
+}
+// Fields that save when you leave them. A page that closes under the cursor sends no blur, so that counts as leaving too.
+function useLeave(save: () => void) { const r = useRef(save); r.current = save; useEffect(() => { const f = () => r.current(); addEventListener("pagehide", f); return () => { removeEventListener("pagehide", f); f(); }; }, []); }
+export function Kept({ value, save, ...p }: { value: string; save: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value">) {
+  const [x, set] = useState(value), half = useRef(false); useEffect(() => { set(value); half.current = false; }, [value]);
+  const done = () => {
+    if (x === value || half.current) return; // a half-typed date is not an empty one
+    const y = p.type === "number" && x ? String(Math.min(Number(p.max ?? Infinity), Math.max(Number(p.min ?? -Infinity), Math.round(+x)))) : x; set(y); if (y !== value) save(y);
+  }; useLeave(done);
+  return <input {...p} value={x} onChange={(e) => { half.current = e.target.validity.badInput; set(e.target.value); }} onBlur={(e) => { half.current = e.target.validity.badInput; done(); }} />;
+}
+export function KeptNote({ value, save, ...p }: { value: string; save: (v: string) => void } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value">) {
+  const [x, set] = useState(value); useEffect(() => set(value), [value]); const done = () => { if (x !== value) save(x); }; useLeave(done);
+  return <textarea {...p} value={x} onChange={(e) => set(e.target.value)} onBlur={done} />;
 }
 export function pickFiles(accept: string, multiple = false): Promise<File[]> {
   return new Promise((ok) => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...(i.files ?? [])]); i.click(); });

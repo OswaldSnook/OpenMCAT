@@ -101,7 +101,7 @@ function Selection() {
 }
 export function QuickCard({ front = "", back = "", category, onClose }: { front?: string; back?: string; category?: string | null; onClose: () => void }) {
   const [f, setF] = useState(front), [b, setB] = useState(back);
-  return <Dialog title="Make a card" onClose={onClose}><form onSubmit={async (e) => { e.preventDefault(); const r = await attempt(() => api("/cards", "POST", { deck: "My cards", cards: [{ front: f, back: b, category }] })); if (r) { toast(r.added ? "Card added to My cards." : "You already have this card.", !r.added); onClose(); } }}><label>Question<textarea autoFocus rows={3} required value={f} onChange={(e) => setF(e.target.value)} placeholder="What should you be able to answer?" /></label><label>Answer<textarea rows={5} required value={b} onChange={(e) => setB(e.target.value)} /></label><footer><button className="btn primary">Add card</button></footer></form></Dialog>;
+  return <Dialog title="Make a card" onClose={onClose}><form onSubmit={async (e) => { e.preventDefault(); const r = await attempt(() => api("/cards", "POST", { deck: "My cards", cards: [{ front: f, back: b, category }] })); if (r) { toast(r.added ? "Card added to My cards." : "You already have this card.", !r.added); onClose(); } }}><label>Question<textarea data-first="" rows={3} required value={f} onChange={(e) => setF(e.target.value)} placeholder="What should you be able to answer?" /></label><label>Answer<textarea rows={5} required value={b} onChange={(e) => setB(e.target.value)} /></label><footer><button className="btn primary">Add card</button></footer></form></Dialog>;
 }
 
 // ---------- Getting started ----------

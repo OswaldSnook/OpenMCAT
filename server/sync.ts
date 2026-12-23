@@ -19,6 +19,7 @@ async function anki(action: string, params: any = {}, ms = 20000) {
   if (j.error) throw new Error(/api key/i.test(j.error) ? "Your AnkiConnect add-on asks for its key." : `Anki: ${j.error}`);
   return j.result;
 }
+const refused = (e: any) => { if (!/^Anki: /.test(e.message)) throw e; }; // Anki said no, as opposed to not answering at all
 const deckList = (): string[] => JSON.parse(getMeta("anki_decks") ?? "[]");
 export async function ankiStatus() {
   const own = (db.query(`SELECT count(*) n FROM cards WHERE ${OWN} AND anki_id IS NULL AND deck IN (SELECT name FROM decks WHERE active=1)`).get() as any).n;
@@ -28,16 +29,27 @@ export async function ankiStatus() {
 }
 
 // First link, or new cards in a linked deck: Anki hands over the whole deck with its schedule
-export async function pullDeck(deck: string) {
+export async function pullDeck(deck: string, again = false) {
   const path = join(EXPORTS, "from-anki.apkg");
   try {
     if (!(await anki("exportPackage", { deck, path, includeSched: true }, 600000))) throw new Error("Anki could not export that deck.");
-    const r = importApkg(new Uint8Array(readFileSync(path)));
+    const r = importApkg(new Uint8Array(readFileSync(path)), again);
     const list = deckList(); if (!list.some((d) => deck === d || deck.startsWith(`${d}::`))) setMeta("anki_decks", JSON.stringify([...list.filter((d) => !d.startsWith(`${deck}::`)), deck]));
     return r;
   } finally { rmSync(path, { force: true }); }
 }
 export const unlinkDeck = (deck: string) => setMeta("anki_decks", JSON.stringify(deckList().filter((d) => d !== deck)));
+
+// Cards deleted here stay deleted, also when their deck is linked. Linking or importing the deck again brings them back.
+export function deleteCards(where: { id: number } | { deck: string }) {
+  const [sql, v] = "id" in where ? ["id=?", where.id] as const : ["deck=?", where.deck] as const;
+  db.transaction(() => {
+    db.query(`INSERT OR REPLACE INTO anki_skip(id,gone) SELECT anki_id,1 FROM cards WHERE anki_id IS NOT NULL AND ${sql}`).run(v);
+    db.query(`DELETE FROM cards WHERE ${sql}`).run(v); if ("id" in where) return;
+    db.query("DELETE FROM decks WHERE name=?").run(where.deck);
+    for (const d of deckList()) if ((where.deck === d || where.deck.startsWith(`${d}::`)) && !db.query("SELECT 1 FROM cards WHERE deck=?1 OR substr(deck,1,length(?1)+2)=?1||'::' LIMIT 1").get(d)) unlinkDeck(d);
+  })();
+}
 
 // Cards made here go to Anki once. Later syncs only send text you changed.
 async function sendCards() {
@@ -55,9 +67,9 @@ async function sendCards() {
   }
   const edited = db.query(`SELECT id,anki_id,front,back,type FROM cards WHERE ${OWN} AND dirty=1 AND anki_id IS NOT NULL`).all() as any[];
   for (const c of edited) {
-    const [note] = await anki("cardsToNotes", { cards: [c.anki_id] }).catch(() => []);
+    const [note] = (await anki("cardsToNotes", { cards: [c.anki_id] }).catch(refused)) ?? [];
     if (note) await anki("updateNoteFields", { note: { id: note, fields: c.type === "cloze" ? { Text: mdToAnki(c.front).replace(/\{\{c\d+::/g, "{{c1::"), Extra: mdToAnki(c.back) } : { Front: mdToAnki(c.front), Back: mdToAnki(c.back) } } });
-    db.query("UPDATE cards SET dirty=0 WHERE id=?").run(c.id);
+    db.query("UPDATE cards SET dirty=0 WHERE id=? AND front=? AND back=?").run(c.id, c.front, c.back); // unless it was edited again meanwhile
   }
   return { sent: rows.length, edited: edited.length };
 }
@@ -69,14 +81,15 @@ type Rev = { id: number; ease: number; type: number };
 // Reviews done in Anki, on this computer or on a phone, are replayed here at the time they happened
 async function takeReviews(days: number) {
   const recent = (await anki("findCards", { query: `rated:${days}` })) as number[]; if (!recent.length) return 0;
-  const mine = new Map<number, any>(); const get = db.query("SELECT id,anki_id,anki_ts,fsrs,state FROM cards WHERE anki_id=?");
-  for (const a of recent) { const c = get.get(a) as any; if (c) mine.set(a, c); }
+  const mine = new Set<number>(), get = db.query("SELECT id,anki_id,anki_ts,fsrs,state FROM cards WHERE anki_id=?");
+  for (const a of recent) if (get.get(a)) mine.add(a);
   let n = 0;
-  for (const part of chunks([...mine.keys()])) {
+  for (const part of chunks([...mine])) {
     const all = (await anki("getReviewsOfCards", { cards: part }, 60000)) as Record<string, Rev[]>;
     db.transaction(() => {
       for (const [a, list] of Object.entries(all)) {
-        const c = mine.get(+a), fresh = list.filter((r) => r.id > (c.anki_ts ?? 0)).sort((x, y) => x.id - y.id); if (!fresh.length) continue;
+        const c = get.get(+a) as any; if (!c) continue; // as it is now: you may have studied it while Anki answered
+        const fresh = list.filter((r) => r.id > (c.anki_ts ?? 0)).sort((x, y) => x.id - y.id); if (!fresh.length) continue;
         let card = revive(c.fsrs, fresh[0].id), was = c.state;
         for (const r of fresh) {
           if (r.ease < 1 || r.ease > 4 || r.type > 3) continue; // rescheduled by hand, not a review
@@ -92,29 +105,35 @@ async function takeReviews(days: number) {
 }
 async function giveReviews() {
   const rows = db.query("SELECT r.id,r.rating,r.ts,c.id card,c.anki_id FROM reviews r JOIN cards c ON c.id=r.card_id WHERE r.synced=0 AND c.anki_id IS NOT NULL ORDER BY r.ts").all() as any[]; if (!rows.length) return 0;
-  const done = db.query("UPDATE reviews SET synced=1 WHERE id=?"), ids = [...new Set(rows.map((r) => r.anki_id))], old = new Set<number>(); let n = 0;
+  const done = db.query("UPDATE reviews SET synced=1 WHERE id=?"), mark = db.query("UPDATE cards SET anki_ts=? WHERE anki_id=?"), old = new Set<number>(); let n = 0;
   for (const part of chunks(rows, 200)) {
     const ok = (await anki("answerCards", { answers: part.map((r) => ({ cardId: r.anki_id, ease: r.rating })) }, 60000)) as boolean[];
     db.transaction(() => part.forEach((r, i) => { done.run(r.id); if (ok[i]) { n++; if (isoDay(r.ts) !== isoDay()) old.add(r.anki_id); } }))();
+    // Right away, so a sync that stops half-way does not take these back in as new reviews next time
+    for (const [a, l] of Object.entries((await anki("getReviewsOfCards", { cards: [...new Set(part.map((r) => r.anki_id))] }, 60000)) as Record<string, Rev[]>)) if (l.length) mark.run(Math.max(...l.map((r) => r.id)), +a);
   }
   // Anki counts an answer from now. For reviews from an earlier day, set the day it should come back.
-  for (const a of old) { const c = db.query("SELECT due,state FROM cards WHERE anki_id=?").get(a) as any; if (c?.state === 2) await anki("setDueDate", { cards: [a], days: String(Math.max(0, Math.round((c.due - now()) / 864e5))) }).catch(() => {}); }
-  const mark = db.query("UPDATE cards SET anki_ts=? WHERE anki_id=?");
-  for (const part of chunks(ids)) for (const [a, l] of Object.entries((await anki("getReviewsOfCards", { cards: part }, 60000)) as Record<string, Rev[]>)) if (l.length) mark.run(Math.max(...l.map((r) => r.id)), +a);
+  for (const a of old) { const c = db.query("SELECT due,state FROM cards WHERE anki_id=?").get(a) as any; if (c?.state === 2) await anki("setDueDate", { cards: [a], days: String(Math.max(0, Math.round((c.due - now()) / 864e5))) }).catch(refused); }
   return n;
 }
 
 let busy: Promise<any> | null = null;
+export const syncing = () => !!busy;
 export const syncAnki = () => (busy ??= run().finally(() => { busy = null; }));
 async function run() {
   const last = Number(getMeta("anki_synced", "0")), days = Math.min(3650, last ? Math.ceil((now() - last) / 864e5) + 30 : 3650);
   let newCards = 0;
   const names = new Set((await anki("deckNames")) as string[]);
   for (const d of deckList().filter((d) => names.has(d))) {
-    const there = (await anki("findCards", { query: `deck:"${d.replace(/([\\"*_])/g, "\\$1")}"` })) as number[], have = new Set((db.query("SELECT anki_id FROM cards WHERE anki_id IS NOT NULL").all() as any[]).map((r) => r.anki_id));
-    if (there.some((c) => !have.has(c) )) newCards += (await pullDeck(d)).added;
+    const there = (await anki("findCards", { query: `deck:"${d.replace(/([\\"*_])/g, "\\$1")}"` })) as number[], missing = () => { const known = new Set((db.query("SELECT anki_id FROM cards WHERE anki_id IS NOT NULL UNION ALL SELECT id FROM anki_skip").values() as number[][]).map((r) => r[0])); return there.filter((c) => !known.has(c)); };
+    if (!missing().length) continue;
+    newCards += (await pullDeck(d, true)).added;
+    // Whatever is still missing cannot be shown here. Remember it, or every sync would copy the whole deck again.
+    db.transaction(() => { for (const c of missing()) db.query("INSERT INTO anki_skip(id,gone) VALUES(?,0)").run(c); })();
   }
   const got = await takeReviews(days), { sent, edited } = await sendCards();
+  const on = JSON.parse(getMeta("anki_on") ?? "[]") as number[]; // switched on here while Anki was closed
+  if (on.length) { for (const part of chunks(on)) { const c = await anki("findCards", { query: `is:suspended cid:${part.join(",")}` }); if (c.length) await anki("unsuspend", { cards: c }); } setMeta("anki_on", "[]"); }
   const off = new Set((await anki("findCards", { query: "is:suspended" })) as number[]);
   db.transaction(() => { for (const c of db.query("SELECT id,anki_id,suspended FROM cards WHERE anki_id IS NOT NULL").all() as any[]) if (!!c.suspended !== off.has(c.anki_id)) db.query("UPDATE cards SET suspended=? WHERE id=?").run(off.has(c.anki_id) ? 1 : 0, c.id); })();
   const gave = await giveReviews();
@@ -154,6 +173,7 @@ export async function uworld(text: string, apply: boolean, log: boolean) {
   let logged = 0;
   if (apply) {
     if (ankiOff.size) await anki("unsuspend", { cards: [...ankiOff] });
+    const wait = local.filter((c) => c.suspended && c.anki_id && !ankiOff.has(c.anki_id)).map((c) => c.anki_id); if (wait.length) setMeta("anki_on", JSON.stringify([...new Set([...JSON.parse(getMeta("anki_on") ?? "[]"), ...wait])]));
     db.transaction(() => { for (const c of local) db.query("UPDATE cards SET suspended=0 WHERE id=?").run(c.id); })();
     if (log) for (const id of ids) { const question = `UWorld question ${id}`; if (db.query("SELECT 1 FROM mistakes WHERE question=?").get(question)) continue; logMistake({ question, source: "UWorld", category: found.get(id)?.category ?? "" }); logged++; }
   }

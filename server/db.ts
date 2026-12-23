@@ -83,6 +83,8 @@ column("attempts", "unsure", "INT DEFAULT 0");
 column("cards", "anki_id", "INT"); column("cards", "anki_ts", "INT"); column("cards", "dirty", "INT DEFAULT 0"); column("reviews", "synced", "INT DEFAULT 0");
 db.run("CREATE INDEX IF NOT EXISTS sections_list ON sections(source, book, ord, title, chapter, category)");
 for (const [name, on] of [["cards_anki", "cards(anki_id)"], ["cards_study", "cards(deck, state, suspended, due)"], ["reviews_ts", "reviews(ts, was_new)"], ["reviews_card", "reviews(card_id, rating)"], ["attempts_quiz", "attempts(quiz_id, question_id, correct)"], ["attempts_question", "attempts(question_id)"], ["attempts_ts", "attempts(ts)"], ["mistakes_question", "mistakes(question_id)"], ["quizzes_chat", "quizzes(chat_id)"]]) db.run(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
+// Anki cards a sync should leave alone: gone=1 deleted here, gone=0 nothing to show, such as sound only
+db.run("CREATE TABLE IF NOT EXISTS anki_skip(id INTEGER PRIMARY KEY, gone INT)");
 // Which row of a linked Google Sheet a mistake came from
 column("mistakes", "origin", "TEXT"); column("mistakes", "origin_hash", "TEXT");
 

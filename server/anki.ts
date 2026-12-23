@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import * as zlib from "node:zlib";
 import { createEmptyCard } from "ts-fsrs";
 import { EXPORTS, IMAGES, db, now } from "./db.ts";
 import type { CardRow } from "./cards.ts";
@@ -44,9 +45,9 @@ export function ankiToMd(h: string, media: (f: string) => string): string {
 
 // ---------- import ----------
 const IMG = /\.(png|jpe?g|gif|webp)$/i;
-function readMediaMap(raw: Uint8Array, zstd: boolean): Record<string, string> {
-  if (!zstd) return JSON.parse(strFromU8(raw) || "{}");
-  const b = Bun.zstdDecompressSync(raw), out: Record<string, string> = {};
+function readMediaMap(b: Uint8Array, zstd: boolean): Record<string, string> {
+  if (!zstd) return JSON.parse(strFromU8(b) || "{}");
+  const out: Record<string, string> = {};
   // protobuf: repeated MediaEntry entries = 1 { string name = 1; ... }
   const varint = (p: number): [number, number] => { let v = 0, s = 0; for (;;) { const x = b[p++]; v += (x & 127) * 2 ** s; if (!(x & 128)) return [v, p]; s += 7; } };
   for (let p = 0, i = 0; p < b.length; i++) {
@@ -59,11 +60,14 @@ function readMediaMap(raw: Uint8Array, zstd: boolean): Record<string, string> {
   return out;
 }
 
-export function importApkg(file: Uint8Array) {
-  let z: Record<string, Uint8Array>, size = 0; const fits = (f: { originalSize: number }) => { if ((size += f.originalSize) > 3e9) throw new Error("too big"); return true; };
-  try { z = unzipSync(file, { filter: (f) => /^(collection\.|media$)/.test(f.name) && fits(f) }); } catch { if (size > 3e9) throw new Error("That deck unpacks to more than 3 GB. Export a smaller one from Anki."); throw new Error("That file is not an Anki package."); }
+const BIG = "That deck unpacks to more than 3 GB. Export a smaller one from Anki.", BAD = "That file is not an Anki package.";
+export function importApkg(file: Uint8Array, again = false, MOST = 3e9) {
+  let z: Record<string, Uint8Array>, size = 0; const fits = (f: { originalSize: number }) => { if ((size += f.originalSize) > MOST) throw new Error("too big"); return true; };
+  // Newer decks are packed twice, and a few bytes can claim to hold gigabytes, so the same limit counts here
+  const open = (b: Uint8Array) => { try { const r = (zlib as any).zstdDecompressSync(b, { maxOutputLength: Math.max(1, Math.min(MOST - size, 2 ** 31 - 1)) }); size += r.length; return new Uint8Array(r.buffer, r.byteOffset, r.length); } catch (e: any) { throw new Error(e.code === "ERR_BUFFER_TOO_LARGE" ? BIG : BAD); } };
+  try { z = unzipSync(file, { filter: (f) => /^(collection\.|media$)/.test(f.name) && fits(f) }); } catch { throw new Error(size > MOST ? BIG : BAD); }
   const zstd = !!z["collection.anki21b"];
-  const raw = zstd ? new Uint8Array(Bun.zstdDecompressSync(z["collection.anki21b"])) : z["collection.anki21"] ?? z["collection.anki2"];
+  const raw = zstd ? open(z["collection.anki21b"]) : z["collection.anki21"] ?? z["collection.anki2"];
   if (!raw) throw new Error("No Anki collection found in that file.");
   const dir = mkdtempSync(join(tmpdir(), "openmcat-"));
   try {
@@ -83,7 +87,7 @@ export function importApkg(file: Uint8Array) {
       for (const [id, d] of Object.entries<any>(JSON.parse(c.decks))) decks[id] = d.name;
       for (const [id, m] of Object.entries<any>(JSON.parse(c.models))) models[id] = { name: m.name, cloze: m.type === 1, fields: m.flds.map((f: any) => f.name), tmpl: m.tmpls.map((t: any) => ({ q: t.qfmt, a: t.afmt })) };
     }
-    const map = z.media ? readMediaMap(z.media, zstd) : {};
+    const map = z.media ? readMediaMap(zstd ? open(z.media) : z.media, zstd) : {};
     const pics = new Set(Object.entries(map).filter(([, v]) => IMG.test(v)).map(([k]) => k)); if (pics.size) Object.assign(z, unzipSync(file, { filter: (f) => pics.has(f.name) && fits(f) }));
     const key = Object.fromEntries(Object.entries(map).map(([k, v]) => [v, k])), saved = new Map<string, string>();
     const media = (f: string) => {
@@ -91,21 +95,22 @@ export function importApkg(file: Uint8Array) {
       if (saved.has(f)) return saved.get(f)!;
       const k = key[f], ext = extname(f).toLowerCase();
       if (!k || !z[k] || !IMG.test(f)) return "";
-      const bytes = zstd ? new Uint8Array(Bun.zstdDecompressSync(z[k])) : z[k];
+      let bytes = z[k]; if (zstd) try { bytes = open(bytes); } catch (e: any) { if (e.message === BIG) throw e; return ""; } // one damaged picture does not stop the deck
       const name = `anki-${createHash("sha1").update(bytes).digest("hex").slice(0, 16)}${ext}`;
       writeFileSync(join(IMAGES, name), bytes);
       saved.set(f, `/images/${name}`);
       return `/images/${name}`;
     };
-    const rows = a.query("SELECT c.id cid, c.ord, c.did, c.type ctype, c.queue, c.ivl, c.factor, c.due, c.reps, c.lapses, n.guid, n.mid, n.flds, n.tags, (SELECT max(id) FROM revlog WHERE cid=c.id) last FROM cards c JOIN notes n ON n.id=c.nid").all() as any[];
+    const rows = a.query("SELECT c.id cid, c.ord, c.did, c.type ctype, c.queue, c.ivl, c.factor, c.due, c.odid, c.odue, c.reps, c.lapses, n.guid, n.mid, n.flds, n.tags, (SELECT max(id) FROM revlog WHERE cid=c.id) last FROM cards c JOIN notes n ON n.id=c.nid").all() as any[];
     const crt = (a.query("SELECT crt FROM col").get() as any).crt * 1000;
     const ins = db.query(`INSERT INTO cards(guid,deck,front,back,type,tags,category,source,due,state,fsrs,suspended,created,anki_id,anki_ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(guid) DO UPDATE SET front=iif(dirty=1,front,excluded.front),back=iif(dirty=1,back,excluded.back),tags=excluded.tags,anki_id=excluded.anki_id,anki_ts=coalesce(anki_ts,excluded.anki_ts)`);
     const had = db.query("SELECT 1 FROM cards WHERE guid=?");
+    const gone = new Set(again ? (db.query("SELECT id FROM anki_skip WHERE gone=1").all() as any[]).map((r) => r.id) : []);
     let added = 0, updated = 0; const deckNames = new Set<string>();
     db.transaction(() => {
       for (const r of rows) {
-        const m = models[r.mid]; if (!m) continue;
+        const m = models[r.mid]; if (!m || gone.has(r.cid)) continue;
         const vals = r.flds.split("\x1f") as string[], F = Object.fromEntries(m.fields.map((n, i) => [n, vals[i] ?? ""]));
         const cloze = m.cloze || /\{\{c\d+::/.test(vals[0] ?? "");
         let front: string, back: string;
@@ -119,7 +124,7 @@ export function importApkg(file: Uint8Array) {
           back = ankiToMd(fill(t.a.replace(/\{\{FrontSide\}\}(\s*<hr[^>]*>)?/g, ""), F), media);
         }
         if (!front) continue;
-        const deck = decks[r.did] ?? "Imported"; deckNames.add(deck);
+        const deck = decks[r.odid || r.did] ?? "Imported"; deckNames.add(deck); // a card lent to a filtered deck belongs to its own
         // Our own exports carry the original guid; several cards from one note need distinct ids
         const guid = r.ord === 0 && !cloze ? r.guid : cloze && r.guid.startsWith("omc") ? r.guid : `${r.guid}#${r.ord}`;
         const s = schedule(r, crt);
@@ -127,6 +132,7 @@ export function importApkg(file: Uint8Array) {
         ins.run(guid, deck, front, back, cloze ? "cloze" : "basic", r.tags.trim(), tagCategory(r.tags), "Anki import", s.due, s.state, s.fsrs, r.queue === -1 ? 1 : 0, now(), r.cid, r.last ?? 0);
       }
       for (const d of deckNames) db.query("INSERT OR IGNORE INTO decks(name,active,source) VALUES(?,1,'anki')").run(d);
+      db.run("DELETE FROM anki_skip WHERE id IN (SELECT anki_id FROM cards)");
     })();
     a.close();
     return { added, updated, decks: [...deckNames], images: saved.size };
@@ -152,7 +158,7 @@ function pbStrings(b: Uint8Array): { q: string; a: string } {
 // Carries Anki's progress over as an FSRS starting point
 function schedule(r: any, crt: number) {
   if (r.ctype !== 2 && r.ctype !== 3 || !r.ivl) return { due: 0, state: 0, fsrs: null };
-  const due = Math.min(crt + r.due * 864e5, now() + r.ivl * 864e5);
+  const due = Math.min(crt + (r.odid ? r.odue : r.due) * 864e5, now() + r.ivl * 864e5);
   const c = { ...createEmptyCard(new Date(due - r.ivl * 864e5)), due: new Date(due), stability: Math.max(1, r.ivl), difficulty: Math.min(10, Math.max(1, 11 - (r.factor || 2500) / 400)), scheduled_days: r.ivl, reps: r.reps, lapses: r.lapses, state: 2, last_review: new Date(due - r.ivl * 864e5) };
   return { due, state: 2, fsrs: JSON.stringify(c) };
 }

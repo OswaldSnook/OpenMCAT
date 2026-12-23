@@ -38,6 +38,10 @@ export function restore(name: string, safety = true) {
   } catch { rmSync(path, { force: true }); throw new Error("That backup is damaged. Choose another one."); }
   if (safety) backup(`before restore ${Date.now()}`);
   const book = ["workbook_written", "workbook_ids"].map((k) => [k, getMeta(k)] as const); // the spreadsheet on disk has not gone back in time
+  // Neither has Anki: what it was already sent must not go there a second time
+  for (const t of ["sent", "linked", "twice"]) db.run(`DROP TABLE IF EXISTS temp.${t}`);
+  db.run("CREATE TEMP TABLE sent AS SELECT c.guid,r.ts FROM reviews r JOIN cards c ON c.id=r.card_id WHERE r.synced=1 AND c.anki_id IS NOT NULL"); db.run("CREATE INDEX temp.sent_i ON sent(guid,ts)");
+  db.run("CREATE TEMP TABLE linked AS SELECT guid,anki_id,coalesce(anki_ts,0) ts FROM cards WHERE anki_id IS NOT NULL"); db.run("CREATE INDEX temp.linked_i ON linked(guid)");
   db.query("ATTACH ? AS copy").run(path);
   try {
     const from = new Set(tables(db, "copy"));
@@ -45,8 +49,12 @@ export function restore(name: string, safety = true) {
       db.run("PRAGMA defer_foreign_keys=ON");
       for (const t of tables(db)) if (from.has(t)) db.run(`DELETE FROM main."${t}"`);
       for (const t of tables(db)) if (from.has(t)) { const c = new Set(columns("copy", t)), both = columns("main", t).filter((x) => c.has(x)).map((x) => `"${x}"`).join(","); db.run(`INSERT INTO main."${t}"(${both}) SELECT ${both} FROM copy."${t}"`); }
+      db.run("CREATE TEMP TABLE twice AS SELECT r.id,r.card_id FROM main.reviews r JOIN main.cards c ON c.id=r.card_id JOIN temp.sent s ON s.guid=c.guid AND s.ts=r.ts WHERE r.synced=0");
+      db.run("UPDATE main.reviews SET synced=1 WHERE id IN (SELECT id FROM temp.twice)");
+      db.run("UPDATE main.cards SET anki_id=(SELECT anki_id FROM temp.linked l WHERE l.guid=cards.guid),anki_ts=0 WHERE anki_id IS NULL AND guid IN (SELECT guid FROM temp.linked)");
+      db.run("UPDATE main.cards SET anki_ts=max(coalesce(anki_ts,0),coalesce((SELECT ts FROM temp.linked l WHERE l.guid=cards.guid),0)) WHERE id IN (SELECT card_id FROM temp.twice)");
     })();
-  } finally { db.run("DETACH copy"); rmSync(path, { force: true }); }
+  } finally { db.run("DETACH copy"); for (const t of ["sent", "linked", "twice"]) db.run(`DROP TABLE IF EXISTS temp.${t}`); rmSync(path, { force: true }); }
   for (const [k, v] of book) if (v != null) setMeta(k, v);
 }
 let last = "";

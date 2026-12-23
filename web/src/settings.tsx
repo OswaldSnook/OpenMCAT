@@ -6,7 +6,7 @@ import { Shortcuts } from "./palette";
 import { INFO, InstallBtn, SetupText, useSetup } from "./setup";
 import { native, signing, useUpdate } from "./store";
 import { THEMES, contrast } from "./themes";
-import { Btn, Err, IconBtn, Loading, Switch, ago } from "./ui";
+import { Btn, Err, IconBtn, Kept, Loading, Switch, ago } from "./ui";
 import { useEffect, useRef } from "react";
 
 export const DAYS = ["S", "M", "T", "W", "T", "F", "S"], DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -45,9 +45,9 @@ export function Settings({ s, providers, at, onClose }: { s: State; providers: P
   const theme = THEMES.find((t) => t.id === v.look) ?? THEMES[0];
   const body: Record<string, ReactNode> = {
     accounts: <><p className="dim">Chats use your own plan and count toward its limits. You sign in on OpenAI’s or Anthropic’s own page, so OpenMCAT never sees your password. No API key.</p><Accounts providers={providers} /></>,
-    plan: <><Row name="Exam date" about={v.exam_tentative === "1" ? "This is a placeholder until you book." : "The plan is built backward from this day."}><input type="date" aria-label="Exam date" defaultValue={v.exam_date ?? ""} onBlur={(e) => e.target.value !== (v.exam_date ?? "") && replan({ exam_date: e.target.value, exam_tentative: "" })} /></Row>
+    plan: <><Row name="Exam date" about={v.exam_tentative === "1" ? "This is a placeholder until you book." : "The plan is built backward from this day."}><Kept type="date" aria-label="Exam date" value={v.exam_date ?? ""} save={(x) => replan({ exam_date: x, exam_tentative: "" })} /></Row>
       <Row name="Study days"><DayPicker value={v.study_days || "1,2,3,4,5,6"} set={(d) => replan({ study_days: d })} /></Row><Row name="Hours on a study day"><select aria-label="Hours on a study day" value={v.hours_per_day || "3"} onChange={(e) => replan({ hours_per_day: e.target.value })}>{["1", "2", "3", "4", "5", "6", "8"].map((h) => <option key={h}>{h}</option>)}</select></Row>
-      <Row name="Target score" about="Drawn on your score chart."><input type="number" aria-label="Target score" min={472} max={528} placeholder="472–528" defaultValue={v.target_score ?? ""} onBlur={(e) => e.target.value !== (v.target_score ?? "") && save({ target_score: e.target.value })} /></Row><Row name="New cards per day"><input type="number" aria-label="New cards per day" min={0} max={500} defaultValue={v.new_per_day ?? "20"} onBlur={(e) => e.target.value !== (v.new_per_day ?? "20") && save({ new_per_day: e.target.value || "20" })} /></Row></>,
+      <Row name="Target score" about="Drawn on your score chart."><Kept type="number" aria-label="Target score" min={472} max={528} placeholder="472–528" value={v.target_score ?? ""} save={(x) => save({ target_score: x })} /></Row><Row name="New cards per day"><Kept type="number" aria-label="New cards per day" min={0} max={500} value={v.new_per_day ?? "20"} save={(x) => save({ new_per_day: x || "20" })} /></Row></>,
     connect: <Connect s={s} />,
     backups: <Backups />,
     look: <><h3>Mode</h3><div className="modes">{([["", "System", SunMoon], ["light", "Light", Sun], ["dark", "Dark", Moon]] as const).map(([k, n, I]) => <button type="button" key={k} aria-pressed={(v.theme ?? "") === k} onClick={() => save({ theme: k })}>{k === "" ? <Preview c={theme.light} half={theme.dark} /> : <Preview c={theme[k]} />}<span><I size={13} />{n}</span></button>)}</div>

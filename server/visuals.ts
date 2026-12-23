@@ -55,7 +55,7 @@ export function checkCode(code: string): string | null {
 }
 // Model-written Python runs with no network, cannot start or talk to other programs, and can write only to its own render folder
 const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
-const profile = (dir: string) => `(version 1)(allow default)(deny network*)(deny file-write*)(deny mach-lookup)(deny appleevent-send)(deny process-exec*)
+const profile = (dir: string) => `(version 1)(allow default)(deny network*)(deny file-write*)(deny mach-lookup)(deny appleevent-send)(deny signal)(allow signal (target self))(deny process-exec*)
 (allow process-exec* (literal "${PY}") (literal "${real(PY)}"))
 (allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer") (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow file-write* (subpath "${dir}") (subpath "/dev"))

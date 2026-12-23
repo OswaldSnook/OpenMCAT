@@ -8,7 +8,7 @@ import { PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout
 import { Lead, Session } from "./chat";
 import { Cards, Exam, Intro, Library, Mistakes, ModelPage, Notes, Palette, Plan, Practice, Progress, QuizPage, Reference, Section, Settings, Shortcuts, VisualPage, Visuals, warm } from "./lazy";
 import { Timer } from "./timer";
-import { Dialog, Err, IconBtn, Item, Loading, Menu, Safe, Slot, ago } from "./ui";
+import { Dialog, Err, IconBtn, Item, Loading, Menu, Safe, Slot, ago, mayLeave } from "./ui";
 
 function ToolView({ path, s, providers }: { path: string; s: State; providers: ProviderInfo[] | null }) {
   const u = new URL(path, "http://x"), [, a, b] = u.pathname.split("/"), q = (k: string) => u.searchParams.get(k), wait = <Loading />;
@@ -83,7 +83,7 @@ function App() {
   useEffect(() => { if (!s) return; const m = matchMedia("(prefers-color-scheme: dark)"), f = () => { const p = paint(theme, look); native("theme", { dark: p.dark, bg: p.bg }); }; f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, [!!s, theme, look]);
   useEffect(() => { warm(); }, []); useEffect(() => { if (s) { native("ready"); native("update"); } }, [!!s]);
   const run = useRef<(a: string) => void>(() => {});
-  run.current = (a) => { if (layout().exam || intro) return; if (a === "new") go("/new"); else if (a === "palette") setPal(true); else if (a === "sidebar") toggleSide(); else if (a === "work") toggleWork(); else if (a === "settings") go("/settings"); else if (a === "about") go("/settings/about"); else if (a === "keys") setKeys(true); else if (a === "intro") { set({ settings: null }); setIntro(true); } else if (a === "sample") sample(); else if (a.startsWith("tool")) show(TOOLS[+a.slice(4)].key); };
+  run.current = (a) => { if (layout().exam || intro || (/^(new|palette|work|sample|intro|tool)/.test(a) && !mayLeave())) return; if (a === "new") go("/new"); else if (a === "palette") setPal(true); else if (a === "sidebar") toggleSide(); else if (a === "work") toggleWork(); else if (a === "settings") go("/settings"); else if (a === "about") go("/settings/about"); else if (a === "keys") setKeys(true); else if (a === "intro") { set({ settings: null }); setIntro(true); } else if (a === "sample") sample(); else if (a.startsWith("tool")) show(TOOLS[+a.slice(4)].key); };
   useEffect(() => {
     (window as any).openmcat = (a: string) => run.current(a);
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && layout().drawer && !e.defaultPrevented) return toggleSide(); if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || layout().exam) return; const a = ({ j: "new", n: "new", k: "palette", b: "sidebar", "\\": "work", ",": "settings", "/": "keys" } as any)[e.key] ?? (/^[1-8]$/.test(e.key) ? `tool${+e.key - 1}` : null); if (a) { e.preventDefault(); run.current(a); } };

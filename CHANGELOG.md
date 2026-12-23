@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.8
+
+- Going back to a backup no longer sends the same reviews to Anki a second time.
+- Card edits are no longer lost if Anki closes during a sync, and a sync that stops half-way no longer counts reviews twice.
+- Cards and decks you delete in OpenMCAT stay deleted. They used to come back at the next sync.
+- One card that cannot be shown, such as a sound-only card, no longer makes every sync copy the whole deck again.
+- Cards in an Anki filtered deck arrive with the right deck and due date, and one damaged picture no longer stops an import.
+- Cards switched on for UWorld while Anki is closed stay on.
+- Settings and "Why I missed it" notes are saved even if you leave right after typing. Shortcuts ask before closing a form you have started.
+- Forms open with the cursor in the first field.
+- Security: deck files that unpack to something huge are refused, and custom animations cannot signal other programs.
+
 ## 1.0.7
 
 - Charts no longer rely on color. Each group has its own point shape, line style or bar pattern, so they are readable with any kind of color blindness and in black and white.

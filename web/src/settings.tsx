@@ -41,7 +41,7 @@ function Updates() {
 export function Settings({ s, providers, at, onClose }: { s: State; providers: ProviderInfo[] | null; at: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), [sec, setSec] = useState(at), [q, setQ] = useState(""), v = s.settings;
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []); useEffect(() => setSec(at), [at]);
-  const save = (x: Record<string, string>) => attempt(() => api("/settings", "POST", x)), replan = async (x: Record<string, string>) => { await save(x); await attempt(() => api("/plan", "POST"), "Plan updated."); }, list = SECTIONS.filter((x) => !q || `${x[1]} ${x[3]}`.toLowerCase().includes(q.toLowerCase())), dark = document.documentElement.dataset.theme === "dark", cur = list.some((x) => x[0] === sec) ? sec : list[0]?.[0];
+  const save = (x: Record<string, string>) => attempt(() => api("/settings", "POST", x)), replan = async (x: Record<string, string>) => { if (await save(x)) await attempt(() => api("/plan", "POST"), "Plan updated."); }, list = SECTIONS.filter((x) => !q || `${x[1]} ${x[3]}`.toLowerCase().includes(q.toLowerCase())), dark = document.documentElement.dataset.theme === "dark", cur = list.some((x) => x[0] === sec) ? sec : list[0]?.[0];
   const theme = THEMES.find((t) => t.id === v.look) ?? THEMES[0];
   const body: Record<string, ReactNode> = {
     accounts: <><p className="dim">Chats use your own plan and count toward its limits. You sign in on OpenAI’s or Anthropic’s own page, so OpenMCAT never sees your password. No API key.</p><Accounts providers={providers} /></>,

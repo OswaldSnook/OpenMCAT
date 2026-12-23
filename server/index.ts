@@ -73,7 +73,7 @@ function boot() {
 type Ctx = { req: Request; url: URL; p: string[]; body: () => Promise<any>; form: () => Promise<FormData> };
 const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["GET", /^\/state$/, state],
-  ["POST", /^\/settings$/, async (c) => { for (const [k, v] of Object.entries(await c.body())) if (SETTINGS.includes(k)) setMeta(k, String(v ?? "")); emit({ type: "state" }); return {}; }],
+  ["POST", /^\/settings$/, async (c) => { const b = await c.body(), d = b.exam_date, far = now() + 5 * 366 * 864e5; if (d && !(/^\d{4}-\d\d-\d\d$/.test(d) && +new Date(`${d}T12:00`) > 0 && +new Date(`${d}T12:00`) < far)) throw new Error("Choose an exam date in the next five years."); for (const [k, v] of Object.entries(b)) if (SETTINGS.includes(k)) setMeta(k, String(v ?? "")); emit({ type: "state" }); return {}; }],
   ["GET", /^\/today$/, today],
   ["GET", /^\/plan$/, () => plan.getPlan()], ["POST", /^\/plan$/, () => { plan.buildPlan(); emit({ type: "plan" }); return {}; }],
   ["PATCH", /^\/plan$/, async (c) => { const b = await c.body(); plan.setDone(String(b.day), String(b.key), !!b.done); emit({ type: "plan" }); return {}; }],

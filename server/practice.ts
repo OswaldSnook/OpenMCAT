@@ -30,6 +30,8 @@ export function getQuiz(id: string) {
 }
 const passage = (p: any) => p && { ...p, figure: p.figure ? JSON.parse(p.figure) : null };
 
+// How many single questions each topic can give. Science passages are drawn whole, on their own.
+export const inBank = () => Object.fromEntries((db.query("SELECT category c, count(*) n FROM questions WHERE off=0 AND category IS NOT NULL AND coalesce(passage_id,'') NOT LIKE 'sci-%' GROUP BY 1").all() as any[]).map((r) => [r.c, r.n])) as Record<string, number>;
 // Picks unseen questions first, then ones missed before, spread over the requested categories
 export function pickQuestions(o: { category?: string; section?: string; count: number; weak?: boolean; source?: string; passages?: boolean; mixed?: boolean }): number[] {
   let cats = CATEGORIES.filter((c) => (!o.category || c.id === o.category) && (!o.section || c.section === o.section)).map((c) => c.id);

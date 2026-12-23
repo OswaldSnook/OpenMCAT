@@ -1,7 +1,12 @@
 export { ask, go } from "./store";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+let writing = 0; // changes on their way to the server
+export const written = async (ms: number) => { for (const end = Date.now() + ms; writing && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20)); };
 export async function api<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+  if (method === "GET") return call(path, method, body); writing++; try { return await call(path, method, body); } finally { writing--; }
+}
+async function call<T = any>(path: string, method: string, body?: any): Promise<T> {
   const form = body instanceof FormData;
   const r = await fetch(`/api${path}`, { method, headers: method === "GET" || form ? {} : { "content-type": "application/json" }, body: method === "GET" ? undefined : form ? body : JSON.stringify(body ?? {}) }).catch(() => { throw new Error("OpenMCAT is not responding. Close it and open it again."); });
   const j = await r.json().catch(() => ({}));

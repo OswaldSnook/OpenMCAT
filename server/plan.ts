@@ -2,10 +2,12 @@
 import { db, dayStart, getMeta, isoDay } from "./db.ts";
 import { CATEGORIES } from "../content/outline.ts";
 import { counts } from "./cards.ts";
-import { mastery, redoQueue } from "./practice.ts";
+import { inBank, mastery, redoQueue } from "./practice.ts";
 
 export type Item = { key: string; kind: "cards" | "learn" | "questions" | "cars" | "redo" | "exam" | "review" | "rest" | "custom"; title: string; category?: string; count?: number; minutes: number };
 export type Day = { day: string; phase: string; items: Item[] };
+// What a task can really ask for. A CARS passage has four or five questions, so four is enough.
+const reach = (i: { kind?: string; category?: string; count?: number }, bank: Record<string, number>) => (i.kind === "cars" ? Math.min(i.count ?? 4, 4) : Math.min(i.count ?? 5, bank[i.category!] || Infinity));
 const add = (d: string, n: number) => { const x = new Date(`${d}T12:00`); x.setDate(x.getDate() + n); return isoDay(x); };
 const weekday = (d: string) => new Date(`${d}T12:00`).getDay();
 export const studyDays = () => new Set((getMeta("study_days") || "1,2,3,4,5,6").split(",").map(Number));
@@ -30,7 +32,7 @@ export function buildPlan() {
   const need = mastery().filter((c) => c.section !== "CARS").map((c) => ({ ...c, need: c.weight * (1.6 - c.estimate) * (c.confidence === 1 ? 1.5 : c.confidence === 3 ? 0.6 : 1) }));
   const by = ["BB", "CP", "PS"].map((s) => need.filter((c) => c.section === s).sort((a, b) => b.need - a.need));
   const order: typeof need = []; while (by.some((x) => x.length)) for (const x of by) { const c = x.shift(); if (c) order.push(c); }
-  let t = 0; const next = () => order[t++ % order.length];
+  const bank = inBank(); let t = 0; const next = () => order[t++ % order.length];
 
   const ins = db.query("INSERT OR REPLACE INTO plan VALUES(?,?,?)"); let reviewNext: string | null = null;
   const learnDays = work.length * 0.45, practiceDays = work.length * 0.82;
@@ -40,14 +42,14 @@ export function buildPlan() {
     items.push({ key: "cards", kind: "cards", title: "Review flashcards", minutes: cards });
     if (ex) { items.push({ key: "exam", kind: "exam", title: ex, minutes: 450 }); ins.run(d, phase, JSON.stringify(items)); reviewNext = ex; return; }
     if (reviewNext) { const m = Math.round(Math.min(room * 0.7, 180) / 5) * 5; items.push({ key: "review", kind: "review", title: `Go over ${reviewNext.toLowerCase()}`, minutes: m }); room -= m; reviewNext = null; }
-    if (room >= 25) { items.push({ key: "cars", kind: "cars", title: "CARS passage", category: "CARS", count: 5, minutes: 20 }); room -= 20; }
+    if (room >= 25) { items.push({ key: "cars", kind: "cars", title: "CARS passage", category: "CARS", minutes: 20 }); room -= 20; }
     if (room >= 25) { items.push({ key: "redo", kind: "redo", title: "Redo missed questions", minutes: 15 }); room -= 15; }
     const block = phase === "Learn" ? 70 : 45, seen = new Set<string>();
     for (let k = 0; k < 4 && room >= 25; k++) {
       const c = next(); if (seen.has(c.id)) break; seen.add(c.id);
-      const m = Math.min(room, block), learn = phase === "Learn" ? Math.round((m * 0.5) / 5) * 5 : 0, q = Math.max(5, Math.min(25, Math.round((m - learn) / 2.6 / 5) * 5));
+      const m = Math.min(room, block), learn = phase === "Learn" ? Math.round((m * 0.5) / 5) * 5 : 0, q = Math.min(bank[c.id] || Infinity, Math.max(5, Math.min(25, Math.round((m - learn) / 2.6 / 5) * 5))), qm = Math.max(5, Math.round((q * 2.6) / 5) * 5);
       if (learn) items.push({ key: `learn-${c.id}`, kind: "learn", title: c.title, category: c.id, minutes: learn });
-      items.push({ key: `q-${c.id}`, kind: "questions", title: c.title, category: c.id, count: q, minutes: Math.round((q * 2.6) / 5) * 5 }); room -= m;
+      items.push({ key: `q-${c.id}`, kind: "questions", title: c.title, category: c.id, count: q, minutes: qm }); room -= Math.min(m, learn + qm);
     }
     ins.run(d, phase, JSON.stringify(items));
   });
@@ -58,9 +60,9 @@ export function getPlan(from?: string, to?: string) {
   const today = isoDay(dayStart()), rows = db.query("SELECT * FROM plan WHERE day>=? AND day<=? ORDER BY day").all(from ?? "0", to ?? "9") as any[];
   const done = new Set((db.query("SELECT day||'|'||key k FROM plan_done").all() as any[]).map((r) => r.k)), c = counts();
   const did = Object.fromEntries((db.query("SELECT q.category c, count(*) n FROM attempts a JOIN questions q ON q.id=a.question_id WHERE a.ts>=? GROUP BY 1").all(dayStart()) as any[]).map((r) => [r.c, r.n]));
-  const redo = db.query("SELECT 1 FROM quizzes WHERE title='Redo missed questions' AND finished>=?").get(dayStart()), nothing = !redo && !redoQueue().due.length;
-  const auto = (i: Item) => (i.kind === "cards" ? c.reviewed > 0 && !c.due && !c.fresh : i.kind === "questions" || i.kind === "cars" ? (did[i.category!] ?? 0) >= (i.count ?? 5) : i.kind === "redo" ? !!redo : false);
-  return rows.map((r) => ({ day: r.day, phase: r.phase, items: (JSON.parse(r.items) as Item[]).filter((i) => !(i.kind === "redo" && r.day === today && nothing)).map((i) => ({ ...i, done: done.has(`${r.day}|${i.key}`) || (r.day === today && auto(i)), auto: r.day === today && auto(i) })) }));
+  const redo = db.query("SELECT 1 FROM quizzes WHERE title='Redo missed questions' AND finished>=?").get(dayStart()), nothing = !redo && !redoQueue().due.length, bank = inBank();
+  const auto = (i: Item) => (i.kind === "cards" ? c.reviewed > 0 && !c.due && !c.fresh : i.kind === "questions" || i.kind === "cars" ? (did[i.category!] ?? 0) >= reach(i, bank) : i.kind === "redo" ? !!redo : false);
+  return rows.map((r) => ({ day: r.day, phase: r.phase, items: (JSON.parse(r.items) as Item[]).filter((i) => !(i.kind === "redo" && r.day === today && nothing)).map((i) => ({ ...i, ...(i.kind === "questions" && i.count ? { count: reach(i, bank) } : {}), ...(i.kind === "cars" ? { count: undefined } : {}), done: done.has(`${r.day}|${i.key}`) || (r.day === today && auto(i)), auto: r.day === today && auto(i) })) }));
 }
 export function setDone(day: string, key: string, on: boolean) { on ? db.query("INSERT OR IGNORE INTO plan_done VALUES(?,?)").run(day, key) : db.query("DELETE FROM plan_done WHERE day=? AND key=?").run(day, key); }
 export function setDay(day: string, items: { title: string; minutes: number; category?: string; count?: number; kind?: string }[]) {

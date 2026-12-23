@@ -25,6 +25,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
+  // Before quitting or reloading, the page saves what was just typed and says whether a form is still half filled in
+  var leaving = false
+  var canAsk: Bool { server?.isRunning == true && web?.isHidden == false }
+  func leave(_ ask: String, _ done: @escaping (Bool) -> Void) {
+    guard canAsk else { return done(true) }
+    var open = true
+    let go = { (unsaved: Bool) in
+      guard open else { return }; open = false
+      guard unsaved else { return done(true) }
+      let a = NSAlert(); a.messageText = "\(ask) without saving what you typed?"; a.addButton(withTitle: ask); a.addButton(withTitle: "Cancel"); done(a.runModal() == .alertFirstButtonReturn)
+    }
+    web.callAsyncJavaScript("return window.openmcatLeave ? await openmcatLeave() : false", in: nil, in: .page) { r in go((try? r.get()) as? Bool ?? false) }
+    RunLoop.main.add(Timer(timeInterval: 2, repeats: false) { _ in go(false) }, forMode: .common) // A page that hangs must not keep the app open. A timer also fires when the main queue is the one waiting.
+  }
+  func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+    if leaving { return .terminateCancel }; if quitting || !canAsk { return .terminateNow } // macOS ignores an answer that comes before it starts waiting
+    leaving = true; leave("Quit") { ok in self.leaving = false; if !ok { self.again = false }; a.reply(toApplicationShouldTerminate: ok) }
+    return .terminateLater
+  }
+  func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.terminate(nil); return false } // Closing the window quits, so it asks the same way
   func applicationWillTerminate(_ n: Notification) {
     quitting = true
     try? hold?.fileHandleForWriting.close() // The server saves and exits when this closes
@@ -52,6 +72,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     web = Page(frame: .zero, configuration: c)
     web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = false
     web.setValue(false, forKey: "drawsBackground")
+    let size = UserDefaults.standard.double(forKey: "zoom"); if size > 0 { scale(size) }
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "OpenMCAT"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
     window.minSize = NSSize(width: 480, height: 560); window.delegate = self; window.tabbingMode = .disallowed
@@ -177,11 +198,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
   // MARK: Menu
   @objc func act(_ i: NSMenuItem) { if let a = i.representedObject as? String { js("window.openmcat && openmcat('\(a)')") } }
-  @objc func reload(_ i: Any) { web.reload() }
+  @objc func reload(_ i: Any) { leave("Reload") { if $0 { self.web.reload() } } }
   @objc func bigger(_ i: Any) { scale(web.pageZoom + 0.1) }
   @objc func smaller(_ i: Any) { scale(web.pageZoom - 0.1) }
   @objc func actual(_ i: Any) { scale(1) }
-  func scale(_ z: Double) { web.pageZoom = max(0.7, min(1.6, z)) }
+  func scale(_ z: Double) { web.pageZoom = max(0.7, min(1.6, z)); UserDefaults.standard.set(Double(web.pageZoom), forKey: "zoom") }
   @objc func dataFolder(_ i: Any) { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("OpenMCAT")) }
   func buildMenu() {
     let main = NSMenu()

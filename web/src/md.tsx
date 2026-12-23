@@ -14,11 +14,12 @@ export function Smiles({ code }: { code: string }) {
       const S = m.default ?? m; if (!live || !ref.current) return;
       const dark = document.documentElement.dataset.theme === "dark";
       ref.current.innerHTML = "";
-      S.parse(code.trim(), (tree: any) => { try { new S.SvgDrawer({ width: 320, height: 220, bondThickness: 1.4, padding: 16 }).draw(tree, ref.current, dark ? "dark" : "light"); } catch { setBad(true); } }, () => setBad(true));
+      S.parse(code.trim(), (tree: any) => { try { new S.SvgDrawer({ width: 320, height: 220, bondThickness: 1.4, padding: 16 }).draw(tree, ref.current, dark ? "dark" : "light"); setBad(false); } catch { setBad(true); } }, () => setBad(true));
     }).catch(() => setBad(true));
     return () => { live = false; };
   }, [code]);
-  return bad ? <code>{code}</code> : <svg ref={ref} className="smiles" viewBox="0 0 320 220" role="img" aria-label={`Structure: ${code}`} />;
+  // The picture stays in place while hidden, so the next piece of a streamed answer can still draw into it
+  return <>{bad && <code>{code}</code>}<svg ref={ref} style={bad ? { display: "none" } : undefined} className="smiles" viewBox="0 0 320 220" role="img" aria-label={`Structure: ${code}`} /></>;
 }
 
 // The maths typesetter is a quarter of a megabyte, so it loads after the first screen

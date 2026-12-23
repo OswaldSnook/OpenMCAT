@@ -42,6 +42,17 @@ test("redo: missed and unsure questions return after a day, then leave after thr
   put(a, 1, 0); expect(P.redoQueue()).toEqual({ due: [b], waiting: 1 });
   put(b, 1, 0); put(b, 1, 0); put(b, 1, 0); expect(P.redoQueue()).toEqual({ due: [], waiting: 1 });
 });
+test("plan: never asks for more questions than a topic has, and one CARS passage is enough", () => {
+  const made = P.addQuestions([...Array(3).keys()].map((n) => ({ category: "5C", stem: `Few ${n} ${Math.random()}`, choices: ["a", "b"], answer: 0 })), "test"), pass = P.addQuestions([0, 1, 2, 3].map((n) => ({ category: "CARS", stem: `Passage ${n} ${Math.random()}`, choices: ["a", "b"], answer: 0 })), "test");
+  try {
+    const have = P.inBank()["5C"]!, asks = setup(84).flatMap((d) => d.items).filter((i: any) => i.kind === "questions" && i.category === "5C"); expect(asks.length).toBeGreaterThan(0); expect(asks.every((i: any) => i.count <= have)).toBe(true);
+    const day = isoDay(dayStart()), done = (k: string) => plan.getPlan(day, day)[0]!.items.find((i: any) => i.kind === k)!.done;
+    plan.setDay(day, [{ kind: "questions", title: "Old plan", minutes: 40, category: "5C", count: 60 }, { kind: "cars", title: "CARS passage", minutes: 20, category: "CARS", count: 5 }]);
+    expect(plan.getPlan(day, day)[0]!.items[0]).toMatchObject({ count: have, done: false });
+    const all = P.pickQuestions({ category: "5C", count: 60 }); expect(all.length).toBe(have); for (const q of all) { expect(done("questions")).toBe(false); P.answer(null, q, 0); } expect(done("questions")).toBe(true);
+    for (const q of pass) { expect(done("cars")).toBe(false); P.answer(null, q, 0); } expect(done("cars")).toBe(true);
+  } finally { for (const q of [...made, ...pass]) { db.query("DELETE FROM attempts WHERE question_id=?").run(q); db.query("DELETE FROM questions WHERE id=?").run(q); } }
+});
 test("visuals: broken specs are refused with a reason", () => {
   const n = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
   expect(checkSpec("diagram", { nodes: n, edges: [{ from: "a", to: "b" }] })).toBeTruthy(); expect(() => checkSpec("diagram", { nodes: n, edges: [{ from: "a", to: "z" }] })).toThrow("not a node id");

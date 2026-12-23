@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.9
+
+- Quitting, closing the window or reloading saves what you just typed, including your latest answers in a timed block. If a form is half filled in or a message is still waiting to be sent, OpenMCAT asks first.
+- Unsent messages and their photos stay with their session, even after you quit.
+- The study plan no longer asks for more questions than a topic has, and its CARS task is done after one passage, so both can be finished.
+- Molecules appear as soon as the tutor has written them. Some stayed as plain text until you reopened the session.
+- The text size you choose with Zoom In and Zoom Out is remembered.
+- An exam date with a mistyped year is refused instead of breaking the plan.
+- Making a card you already have now says so.
+
 ## 1.0.8
 
 - Going back to a backup no longer sends the same reviews to Anki a second time.

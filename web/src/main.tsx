@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowLeft, CircleHelp, Columns2, Ellipsis, Maximize2, 
 import { paint } from "./themes";
 import "./styles.css";
 import { api, attempt, go, useApi, useEvents, toast, useToasts, type ProviderInfo, type State } from "./api";
-import { PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout, mac, MID, native, openPage, pageUp, set, show, toggleSide, toggleTool, toggleWork, toolOf, unseen, useLayout, useUpdate, WORK, signing } from "./store";
+import { dropDraft, PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout, mac, MID, native, openPage, pageUp, set, show, toggleSide, toggleTool, toggleWork, toolOf, unseen, useLayout, useUpdate, WORK, signing } from "./store";
 import { Lead, Session } from "./chat";
 import { Cards, Exam, Intro, Library, Mistakes, ModelPage, Notes, Palette, Plan, Practice, Progress, QuizPage, Reference, Section, Settings, Shortcuts, VisualPage, Visuals, warm } from "./lazy";
 import { Timer } from "./timer";
@@ -55,7 +55,7 @@ export const sample = async () => { const r = await attempt(() => api("/chats/sa
 function SessionRow({ c, s, on }: { c: any; s: State; on: boolean }) {
   const cat = s.categories.find((x) => x.id === c.category);
   return <div className="ses-row"><a className="nav ses" href={`/chat/${c.id}`} title={cat ? `${c.title}\n${cat.title}` : c.title} aria-current={on ? "page" : undefined} onClick={(e) => { e.preventDefault(); go(`/chat/${c.id}`); }}><i className={cat ? `dot s-${cat.section}` : "dot"} /><span>{c.title}</span>{c.running ? <b className="pulse" title="Answering" /> : unseen(c.id, c.updated) ? <b className="new-dot" title="New answer" /> : <time>{ago(c.updated)}</time>}</a>
-    <span className="ses-acts"><button type="button" title={c.pinned ? "Unpin" : "Pin"} aria-label={c.pinned ? "Unpin" : "Pin"} onClick={() => attempt(() => api(`/chats/${c.id}`, "PATCH", { pinned: !c.pinned }))}>{c.pinned ? <PinOff size={13} /> : <Pin size={13} />}</button><button type="button" title="Delete" aria-label="Delete" onClick={async () => { if (!confirm(`Delete “${c.title}”? This cannot be undone.`)) return; if (await attempt(() => api(`/chats/${c.id}`, "DELETE")) && layout().chat === c.id) set({ chat: null }); }}><Trash2 size={13} /></button></span></div>;
+    <span className="ses-acts"><button type="button" title={c.pinned ? "Unpin" : "Pin"} aria-label={c.pinned ? "Unpin" : "Pin"} onClick={() => attempt(() => api(`/chats/${c.id}`, "PATCH", { pinned: !c.pinned }))}>{c.pinned ? <PinOff size={13} /> : <Pin size={13} />}</button><button type="button" title="Delete" aria-label="Delete" onClick={async () => { if (!confirm(`Delete “${c.title}”? This cannot be undone.`)) return; if (!(await attempt(() => api(`/chats/${c.id}`, "DELETE")))) return; if (layout().chat === c.id) set({ chat: null }); dropDraft(c.id); }}><Trash2 size={13} /></button></span></div>;
 }
 function CenterPage({ s, providers }: { s: State; providers: ProviderInfo[] | null }) {
   const l = useLayout(), t = toolOf(keyOf(l.page!)), [slot, setSlot] = useState<HTMLElement | null>(null), root = useRef<HTMLElement>(null);

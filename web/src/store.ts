@@ -77,6 +77,8 @@ export const onDraft = (f: () => void) => { dsubs.add(f); return () => void dsub
 export type Queued = { text: string; images: string[] };
 let queue: Record<string, Queued[]> = {}; const qsubs = new Set<() => void>();
 export const setQueue = (id: string, q: Queued[]) => { queue = { ...queue, [id]: q }; qsubs.forEach((f) => f()); };
+export const queued = () => Object.values(queue).some((q) => q.length);
+export const dropDraft = (id: string) => { localStorage.removeItem(`draft:${id}`); localStorage.removeItem(`photos:${id}`); };
 export const getQueue = (id: string) => queue[id] ?? NONE; const NONE: Queued[] = [];
 export const useQueue = (id: string) => useSyncExternalStore((f) => { qsubs.add(f); return () => qsubs.delete(f); }, () => getQueue(id));
 // Sessions that finished while you were elsewhere get a dot

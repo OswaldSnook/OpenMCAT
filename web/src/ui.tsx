@@ -1,7 +1,8 @@
 import { Component, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
-import type { State } from "./api";
+import { written, type State } from "./api";
+import { queued } from "./store";
 
 export const Btn = ({ kind = "", children, ...p }: { kind?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...p} className={`btn ${kind} ${p.className ?? ""}`}>{children}</button>;
 export const IconBtn = ({ label, children, ...p }: { label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" title={label} aria-label={label} {...p} className={`icon-btn ${p.className ?? ""}`}>{children}</button>;
@@ -56,7 +57,10 @@ export function TopicMenu({ s, value, set, face, up, cars = true }: { s: State; 
 
 // Forms with something typed in them. Shortcuts that would close one ask first.
 const unsaved = new Set<{ current: boolean }>();
-export const mayLeave = () => ![...unsaved].some((t) => t.current) || confirm("Close without saving what you typed?");
+const half = () => [...unsaved].some((t) => t.current);
+export const mayLeave = () => !half() || confirm("Close without saving what you typed?");
+// The Mac app calls this before it quits or reloads. Saves what saves itself, and says whether a form is still open with something in it.
+(window as any).openmcatLeave = async () => { dispatchEvent(new Event("pagehide")); await written(1500); return half() || queued(); };
 export function Dialog({ title, onClose, children, wide, className = "" }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null), typed = useRef(false);
   const shut = () => { if (!typed.current || confirm("Close without saving what you typed?")) onClose(); }; // a stray click must not lose a long entry

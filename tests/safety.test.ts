@@ -109,6 +109,9 @@ test("the server answers only this app", async () => {
     for (const h of [{ origin: "https://evil.example" }, { origin: "http://localhost:5173" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { host: "evil.example" }]) expect([h, await code("/api/state", { ...k, ...h })]).toEqual([h, 403]);
     expect(await code("/%E0%A4%A", k)).toBe(400); expect(await code(`/mcp/${"a".repeat(40)}/x`, k, { method: "POST", body: "{}" })).toBe(403);
     const nul = await get("/api/settings", { ...k, "content-type": "application/json" }, { method: "POST", body: "null" }); expect(nul.status).toBe(400); expect(await nul.json()).toEqual({ error: "Bad request" });
+    const date = async (exam_date: string) => (await get("/api/settings", { ...k, "content-type": "application/json" }, { method: "POST", body: JSON.stringify({ exam_date, target_score: "515" }) })).status, saved = async () => ((await (await get("/api/state", k)).json()) as any).settings;
+    for (const d of ["soon", "20270-04-10", "0027-04-10", "2027-13-45", "9999-12-31"]) expect([d, await date(d)]).toEqual([d, 400]); expect((await saved()).target_score).toBeNull();
+    const next = `${new Date().getFullYear() + 1}-04-10`; expect(await date(next)).toBe(200); expect((await saved()).exam_date).toBe(next); expect(await date("")).toBe(200);
     const r = await get("/api/state", k); expect(r.headers.get("x-content-type-options")).toBe("nosniff"); expect(r.headers.get("cache-control")).toBe("no-store"); expect(existsSync(join(dir, "openmcat.db"))).toBe(true);
   } finally { p.kill(); await p.exited; }
 }, 30000);

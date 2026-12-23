@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SCIENCE_PASSAGES } from "../content/more.ts";
 process.env.OPENMCAT_DATA ??= mkdtempSync(join(tmpdir(), "openmcat-plan-")); process.env.OPENMCAT_NO_SEED = "1"; // never touch the real study data
 const { db, dayStart, isoDay, setMeta } = await import("../server/db.ts"), P = await import("../server/practice.ts"), plan = await import("../server/plan.ts"), { checkSpec } = await import("../server/visual-specs.ts");
 const inDays = (n: number) => { const d = new Date(dayStart()); d.setDate(d.getDate() + n); return isoDay(d); };
@@ -45,4 +46,17 @@ test("visuals: broken specs are refused with a reason", () => {
   const n = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
   expect(checkSpec("diagram", { nodes: n, edges: [{ from: "a", to: "b" }] })).toBeTruthy(); expect(() => checkSpec("diagram", { nodes: n, edges: [{ from: "a", to: "z" }] })).toThrow("not a node id");
   expect(() => checkSpec("compare", { columns: ["x", "y"], rows: [{ label: "r", cells: ["1"] }] })).toThrow("2 cells"); expect(() => checkSpec("figure", { kind: "line", series: [{ points: [{ x: 1, y: "two" }] }] })).toThrow("numeric y"); expect(() => checkSpec("structure", { structure: "nope" })).toThrow("Choose one of");
+});
+test("figures: error bars and marks must be explained, and the built-in passages explain theirs", () => {
+  const f = (point: any, more: any = {}) => ({ kind: "bar", x_label: "Group", y_label: "Rate", series: [{ label: "A", points: [{ x: "Control", y: 1 }, { x: "Drug", y: 2, ...point }] }], source: "Invented for practice", ...more });
+  expect(checkSpec("figure", f({}))).toBeTruthy(); expect(checkSpec("figure", f({ error: 0, mark: "" }))).toBeTruthy();
+  expect(() => checkSpec("figure", f({ error: 0.2 }))).toThrow("error bars show"); expect(() => checkSpec("figure", f({ error: 0.2 }, { error_bars: " ", caption: "Rate by group." }))).toThrow("error bars show");
+  expect(checkSpec("figure", f({ error: 0.2 }, { error_bars: "standard error" }))).toBeTruthy(); expect(checkSpec("figure", f({ error: 0.2 }, { caption: "Bars are mean ± SEM." }))).toBeTruthy();
+  expect(() => checkSpec("figure", f({ mark: "*" }))).toThrow('what "*" means'); expect(checkSpec("figure", f({ mark: "*" }, { mark_means: "* p < 0.05 against control" }))).toBeTruthy();
+  for (const p of SCIENCE_PASSAGES) expect(checkSpec("figure", p.figure)).toBeTruthy();
+});
+test("charts: every series has its own shape, line style and pattern", async () => {
+  const { shape } = await import("../web/src/plot.tsx"), css = await Bun.file(new URL("../web/src/styles.css", import.meta.url)).text(), five = [1, 2, 3, 4, 5];
+  expect(new Set(five.map((n) => shape(n, 50, 50, 5))).size).toBe(5); for (const n of five) expect(shape(n, 50, 50, 5)).not.toContain("NaN");
+  expect(new Set(five.slice(1).map((n) => css.match(new RegExp(`\\.d${n}\\{stroke-dasharray:([^;}]+)`))?.[1])).size).toBe(4); expect(css).not.toContain(".d1{");
 });

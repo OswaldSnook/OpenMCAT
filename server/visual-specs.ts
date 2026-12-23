@@ -15,6 +15,10 @@ export function checkSpec(model: string, p: any) {
   } else if (model === "figure") {
     if (!Array.isArray(p.series) || !p.series.length || p.series.length > 5) bad("Give 1 to 5 series.");
     for (const s of p.series) { if (!Array.isArray(s.points) || !s.points.length || s.points.length > 60) bad("Each series needs 1 to 60 points."); for (const q of s.points) { if (typeof q.y !== "number" || !isFinite(q.y)) bad("Every point needs a numeric y."); if (p.kind !== "bar" && !isFinite(Number(q.x))) bad(`x must be a number for ${p.kind} figures. Use kind "bar" for named groups.`); } }
+    // A student cannot read error bars or stars without knowing what they stand for
+    const all = p.series.flatMap((s: any) => s.points), cap = String(p.caption ?? ""), said = (v: any) => typeof v === "string" && v.trim().length > 0;
+    if (all.some((q: any) => q.error > 0) && !said(p.error_bars) && !/standard (error|deviation)|confidence interval|\bS\.?(E\.?M?|D)\b|\bCI\b|\brange\b/i.test(cap)) bad("Say what the error bars show in error_bars, e.g. standard error, standard deviation or 95% confidence intervals.");
+    const mark = all.map((q: any) => q.mark).find((m: any) => said(m) && !said(p.mark_means) && !cap.includes(m.trim())); if (mark) bad(`Say what "${mark}" means in mark_means, and which comparison it refers to.`);
   } else if (model === "steps") {
     if (!str(p.problem, 2000)) bad("Give the problem."); if (!Array.isArray(p.steps) || p.steps.length < 2 || p.steps.length > 12) bad("Give 2 to 12 steps.");
     for (const s of p.steps) if (!str(s.title, 120) || !str(s.body, 1500)) bad("Each step needs a title and a body.");

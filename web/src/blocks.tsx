@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import dagre from "@dagrejs/dagre";
 import { Eye, EyeOff, RotateCcw, Table2 } from "lucide-react";
 import { Md } from "./md";
-import { nf, ticks, useW } from "./plot";
+import { Key, Pattern, nf, shape, ticks, useW } from "./plot";
 import { Seg } from "./kit";
 import { Btn, Loading } from "./ui";
 
@@ -58,26 +58,29 @@ function Diagram({ p }: any) {
 }
 
 // ---------- Data figure ----------
+const stop = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const notes = (p: any) => [p.caption && stop(p.caption), p.error_bars && stop(`Error bars show ${p.error_bars.replace(/^\s*error bars (show|are|represent|indicate|mean)\s+/i, "")}`), p.n && stop(`Sample size: ${p.n}`), p.mark_means && stop(p.mark_means)].filter(Boolean).join(" ");
 export function Figure({ p }: any) {
-  const [hv, setHv] = useState<{ s: number; i: number } | null>(null), [tab, setTab] = useState(false), box = useRef<HTMLDivElement>(null), W = useW(box), H = W < 420 ? 280 : 320, L = 58, R = 14, T = 20, B = 52, bar = p.kind === "bar", ser: any[] = p.series;
+  const [hv, setHv] = useState<{ s: number; i: number } | null>(null), [tab, setTab] = useState(false), box = useRef<HTMLDivElement>(null), pat = useId(), W = useW(box), H = W < 420 ? 280 : 320, L = 58, R = 14, T = 20, B = 52, bar = p.kind === "bar", ser: any[] = p.series;
   const cats: string[] = bar ? [...new Set(ser.flatMap((s) => s.points.map((q: any) => String(q.x))) as string[])] : [], ys = ser.flatMap((s) => s.points.flatMap((q: any) => [q.y + (q.error ?? 0), q.y - (q.error ?? 0)])), xs = bar ? [] : ser.flatMap((s) => s.points.map((q: any) => +q.x));
   // Bars always start at zero. Lines and points zoom in when every value is far from it, as with exam scores
   const min = Math.min(...ys), near = !bar && min > 0 && min > Math.max(...ys) * 0.6 && Math.max(...ys) > min, lo = near ? min : Math.min(0, min), hi = Math.max(0, ...ys) || 1, y1 = hi + (hi - lo) * 0.1, y0 = near || lo < 0 ? lo - (hi - lo) * (near ? 0.15 : 0.06) : 0, few = [...new Set(xs)].sort((a, b) => a - b), X0 = Math.min(...xs), X1 = Math.max(...xs), padX = (X1 - X0 || 1) * 0.04;
   const sy = (v: number) => H - B - ((v - y0) / (y1 - y0)) * (H - T - B), sx = (v: number) => L + ((v - X0 + padX) / (X1 - X0 + 2 * padX || 1)) * (W - L - R), band = (W - L - R) / Math.max(1, cats.length), bw = Math.min(46, (band * 0.72) / ser.length);
   const px = (s: number, q: any) => (bar ? L + band * (cats.indexOf(String(q.x)) + 0.5) + (s - (ser.length - 1) / 2) * (bw + 2) : sx(+q.x)), h = hv && ser[hv.s].points[hv.i];
-  return <div className="plot fig" ref={box}><div className="legend">{ser.length > 1 && ser.map((s, i) => <span key={i}><i className={`c${i + 1}`} />{s.label}</span>)}<span className="grow" /><button type="button" className="chip" aria-pressed={tab} onClick={() => setTab(!tab)}><Table2 size={14} />Table</button></div>
+  return <div className="plot fig" ref={box}><div className="legend">{ser.length > 1 && ser.map((s, i) => <span key={i}><Key n={i + 1} kind={p.kind} />{s.label}</span>)}<span className="grow" /><button type="button" className="chip" aria-pressed={tab} onClick={() => setTab(!tab)}><Table2 size={14} />Table</button></div>
     {tab ? <div className="table-wrap"><table className="data"><thead><tr><th>{p.x_label}</th>{ser.map((s, i) => <th key={i}>{ser.length > 1 ? s.label : p.y_label}</th>)}</tr></thead><tbody>{(bar ? cats : [...new Set(xs)].sort((a, b) => a - b)).map((c) => <tr key={c}><td>{c}</td>{ser.map((s, i) => { const q = s.points.find((z: any) => String(z.x) === String(c) || +z.x === +c); return <td key={i} className="num">{q ? `${nf(q.y)}${q.error ? ` ± ${nf(q.error)}` : ""}${q.mark ? ` ${q.mark}` : ""}` : "–"}</td>; })}</tr>)}</tbody></table></div> :
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${p.y_label} against ${p.x_label}`} onPointerLeave={() => setHv(null)}>
+        {bar && ser.map((_, i) => i > 0 && <Pattern key={i} id={`${pat}${i}`} n={i + 1} />)}
         {ticks([y0, y1]).map((t) => <g key={t}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} className="grid" /><text x={L - 8} y={sy(t) + 4} textAnchor="end">{nf(t)}</text></g>)}
         {bar ? cats.map((c, i) => wrap(c, Math.max(9, Math.floor(band / 6.6))).slice(0, 2).map((l, k) => <text key={`${i}${k}`} x={L + band * (i + 0.5)} y={H - B + 16 + k * 13} textAnchor="middle">{l}</text>)) : (few.length <= 6 && few.every(Number.isInteger) && few.every((x, i) => !i || x - few[i - 1] === few[1] - few[0]) ? few : ticks([X0, X1], W < 420 ? 4 : 6)).map((t) => <text key={t} x={sx(t)} y={H - B + 18} textAnchor="middle">{nf(t)}</text>)}
         <line x1={L} x2={W - R} y1={sy(near ? y0 : 0)} y2={sy(near ? y0 : 0)} className="axis" /><text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" className="lab">{p.x_label}</text><text transform={`translate(13 ${(T + H - B) / 2}) rotate(-90)`} textAnchor="middle" className="lab">{p.y_label}</text>
-        {ser.map((s, si) => <g key={si}>{p.kind === "line" && <path d={P([...s.points].sort((a: any, b: any) => a.x - b.x).map((q: any) => [px(si, q), sy(q.y)]))} className={`curve k${si + 1}`} />}
-          {s.points.map((q: any, i: number) => { const x = px(si, q), on = hv?.s === si && hv.i === i; return <g key={i} onPointerEnter={() => setHv({ s: si, i })}>
-            {bar ? <><path className={`f${si + 1}`} opacity={hv && !on ? 0.55 : 1} d={(() => { const a = sy(0), b = sy(q.y), r = Math.min(4, Math.abs(a - b)), d = b < a ? 1 : -1; return `M${x - bw / 2} ${a}V${b + d * r}Q${x - bw / 2} ${b} ${x - bw / 2 + r} ${b}H${x + bw / 2 - r}Q${x + bw / 2} ${b} ${x + bw / 2} ${b + d * r}V${a}Z`; })()} /><rect x={x - bw / 2 - 1} y={T} width={bw + 2} height={H - T - B} fill="transparent" /></> : <><circle cx={x} cy={sy(q.y)} r={on ? 6 : 4.5} className={`mk f${si + 1}`} /><circle cx={x} cy={sy(q.y)} r={13} fill="transparent" /></>}
-            {q.error > 0 && <path className="ebar" d={`M${x} ${sy(q.y + q.error)}V${sy(q.y - q.error)}M${x - 4} ${sy(q.y + q.error)}h8M${x - 4} ${sy(q.y - q.error)}h8`} />}{q.mark && <text x={x} y={sy(q.y + (q.error ?? 0)) - 5} textAnchor="middle" className="mlab">{q.mark}</text>}</g>; })}</g>)}
+        {ser.map((s, si) => <g key={si}>{p.kind === "line" && <path d={P([...s.points].sort((a: any, b: any) => a.x - b.x).map((q: any) => [px(si, q), sy(q.y)]))} className={`curve k${si + 1} d${si + 1}`} />}
+          {s.points.map((q: any, i: number) => { const x = px(si, q), on = hv?.s === si && hv.i === i, d = !bar ? "" : (() => { const a = sy(0), b = sy(q.y), r = Math.min(4, Math.abs(a - b)), d = b < a ? 1 : -1; return `M${x - bw / 2} ${a}V${b + d * r}Q${x - bw / 2} ${b} ${x - bw / 2 + r} ${b}H${x + bw / 2 - r}Q${x + bw / 2} ${b} ${x + bw / 2} ${b + d * r}V${a}Z`; })(); const ebar = q.error > 0 && <path className="ebar" d={`M${x} ${sy(q.y + q.error)}V${sy(q.y - q.error)}M${x - 4} ${sy(q.y + q.error)}h8M${x - 4} ${sy(q.y - q.error)}h8`} />; return <g key={i} onPointerEnter={() => setHv({ s: si, i })}>
+            {bar ? <><path className={`f${si + 1}`} opacity={hv && !on ? 0.55 : 1} d={d} />{si > 0 && <path d={d} fill={`url(#${pat}${si})`} />}<rect x={x - bw / 2 - 1} y={T} width={bw + 2} height={H - T - B} fill="transparent" /></> : <><path d={shape(si + 1, x, sy(q.y), on ? 6.6 : 5.2)} className={`mk f${si + 1}`} />{ebar && <>{ebar}<path d={shape(si + 1, x, sy(q.y), on ? 5.6 : 4.2)} className={`f${si + 1}`} /></>}<circle cx={x} cy={sy(q.y)} r={13} fill="transparent" /></>}
+            {bar && ebar}{q.mark && <text x={x} y={sy(q.y + (q.error ?? 0)) - 5} textAnchor="middle" className="mlab">{q.mark}</text>}</g>; })}</g>)}
       </svg>}
-    {!tab && <div className="readout" aria-hidden>{h ? <><span><i className={`c${hv!.s + 1}`} />{ser.length > 1 ? `${ser[hv!.s].label}, ` : ""}{h.x}: {nf(h.y)}{h.error ? ` ± ${nf(h.error)}` : ""}</span></> : "Point at a mark to read it"}</div>}
-    {(p.caption || p.source) && <p className="cap">{p.caption} {p.source && <span>Data: {p.source}.</span>}</p>}</div>;
+    {!tab && <div className="readout" aria-hidden>{h ? <><span><Key n={hv!.s + 1} kind={p.kind} />{ser.length > 1 ? `${ser[hv!.s].label}, ` : ""}{h.x}: {nf(h.y)}{h.error ? ` ± ${nf(h.error)}` : ""}</span></> : "Point at a mark to read it"}</div>}
+    {(p.caption || p.source) && <p className="cap">{notes(p)} {p.source && <span>Data: {p.source}.</span>}</p>}</div>;
 }
 
 // ---------- Worked problem ----------

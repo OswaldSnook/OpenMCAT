@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7
+
+- Charts no longer rely on color. Each group has its own point shape, line style or bar pattern, so they are readable with any kind of color blindness and in black and white.
+- Small error bars stay visible behind their points.
+- The oxygen curve shows normal blood as a dashed line and your settings as a solid one.
+- Practice data from the tutor says what error bars and stars mean, and it is asked to give the sample size and a control.
+- Data questions from the tutor focus on what results do and do not support.
+
 ## 1.0.6
 
 - Ions such as HCO3- show properly in the textbooks, on imported Anki cards and in questions. They used to show as raw code.

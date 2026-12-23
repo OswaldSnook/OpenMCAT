@@ -1,4 +1,5 @@
 # OpenMCAT
+Shoutout to my girlfriend's sister for graduating. This is a study tool for the MCAT developed around her specific requests.
 
 ## Install
 

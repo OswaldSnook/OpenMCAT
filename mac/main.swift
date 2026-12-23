@@ -18,6 +18,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
   func applicationDidFinishLaunching(_ n: Notification) {
     NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { self.lastDown = $0; return $0 }
+    if Move.offer(updater) { quitting = true; return NSApp.terminate(nil) }
     updater.onChange = { [unowned self] in tellPage() }
     buildMenu(); buildWindow(); startServer(); updater.start()
     NSApp.activate(ignoringOtherApps: true)

@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowLeft, CircleHelp, Columns2, Ellipsis, Maximize2, 
 import { paint } from "./themes";
 import "./styles.css";
 import { api, attempt, go, useApi, useEvents, toast, useToasts, type ProviderInfo, type State } from "./api";
-import { PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout, mac, MID, native, openPage, pageUp, set, show, toggleSide, toggleTool, toggleWork, toolOf, unseen, useLayout, useUpdate, WORK } from "./store";
+import { PAGES, TOOLS, back, beside, closeTab, docked, drag, EDGE, keyOf, layout, mac, MID, native, openPage, pageUp, set, show, toggleSide, toggleTool, toggleWork, toolOf, unseen, useLayout, useUpdate, WORK, signing } from "./store";
 import { Lead, Session } from "./chat";
 import { Cards, Exam, Intro, Library, Mistakes, ModelPage, Notes, Palette, Plan, Practice, Progress, QuizPage, Reference, Section, Settings, Shortcuts, VisualPage, Visuals, warm } from "./lazy";
 import { Timer } from "./timer";
@@ -89,6 +89,7 @@ function App() {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && layout().drawer && !e.defaultPrevented) return toggleSide(); if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || layout().exam) return; const a = ({ j: "new", n: "new", k: "palette", b: "sidebar", "\\": "work", ",": "settings", "/": "keys" } as any)[e.key] ?? (/^[1-8]$/.test(e.key) ? `tool${+e.key - 1}` : null); if (a) { e.preventDefault(); run.current(a); } };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
   }, []);
+  useEffect(() => { for (const p of providers ?? []) if (p.signedIn && signing.delete(p.id)) { toast(`Signed in to ${p.name}. Your tutor is ready.`); if (document.hidden || !document.hasFocus()) native("done"); } }, [providers]);
   useEvents((e) => { if (e.type === "setup" && e.say) toast(e.say, e.bad); if (e.type === "chat" && e.event === "done" && document.hidden) native("done"); });
   if (error && !s) return <Err retry={reload}>{error}</Err>; if (!s) return null;
   const chat = chats?.find((c) => c.id === l.chat);

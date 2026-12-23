@@ -126,8 +126,8 @@ final class Updater {
     if renamex_np(new.path, here.path, UInt32(RENAME_SWAP)) != 0 { NSLog("OpenMCAT update: could not swap (%d)", errno) }
     try? FileManager.default.removeItem(at: new.deletingLastPathComponent()) // The old copy, now in the temporary folder
   }
-  func reopen() {
+  func reopen(_ app: URL? = nil) {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"", "sh", String(getpid()), here.path]; try? p.run()
+    p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"", "sh", String(getpid()), (app ?? here).path]; try? p.run()
   }
 }

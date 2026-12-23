@@ -11,6 +11,7 @@ export const toolOf = (key: string) => TOOLS.find((t) => t.key === key) ?? { key
 export const keyOf = (path: string) => { const [, a, b] = path.split(/[/?]/); return !a || a === "plan" ? "today" : a === "quiz" ? "practice" : a === "visual" || a === "model" ? `${a}:${b}` : a; };
 const isPage = (key: string) => PAGES.some((p) => p.key === key);
 export const mac = !!(window as any).webkit?.messageHandlers?.app;
+export const signing = new Set<string>(); // Accounts whose sign-in page was opened, so the app can say when it worked
 export const native = (type: string, data: any = {}) => (window as any).webkit?.messageHandlers?.app?.postMessage({ type, ...data });
 
 // Who gets the space: the centre keeps at least MID, the panel at least WORK. When the sidebar no longer fits

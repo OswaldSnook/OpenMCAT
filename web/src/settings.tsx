@@ -4,7 +4,7 @@ import { api, attempt, toast, useApi, type ProviderInfo, type State } from "./ap
 import { Connect } from "./connect";
 import { Shortcuts } from "./palette";
 import { INFO, InstallBtn, SetupText, useSetup } from "./setup";
-import { native, useUpdate } from "./store";
+import { native, signing, useUpdate } from "./store";
 import { THEMES, contrast } from "./themes";
 import { Btn, Err, IconBtn, Loading, Switch, ago } from "./ui";
 import { useEffect, useRef } from "react";
@@ -13,7 +13,7 @@ export const DAYS = ["S", "M", "T", "W", "T", "F", "S"], DAY_NAMES = ["Sunday", 
 export const DayPicker = ({ value, set }: { value: string; set: (v: string) => void }) => { const on = new Set(value.split(",").filter(Boolean)); return <div className="days" role="group" aria-label="Study days">{DAYS.map((d, i) => <button type="button" key={i} aria-label={DAY_NAMES[i]} aria-pressed={on.has(String(i))} onClick={() => { on.has(String(i)) ? on.size > 1 && on.delete(String(i)) : on.add(String(i)); set([...on].sort().join(",")); }}>{d}</button>)}</div>; };
 const TOOL: Record<string, "codex" | "claude"> = { chatgpt: "codex", claude: "claude" };
 export function Accounts({ providers, plain }: { providers: ProviderInfo[] | null; plain?: boolean }) {
-  const jobs = useSetup(), [msg, setMsg] = useState<Record<string, string>>({}), login = async (id: string) => { const r = await attempt(() => api(`/providers/${id}/login`, "POST")); if (r) { setMsg({ ...msg, [id]: r.message }); toast(r.message); if (r.url) window.open(r.url, "_blank", "noopener"); } };
+  const jobs = useSetup(), [msg, setMsg] = useState<Record<string, string>>({}), login = async (id: string) => { const r = await attempt(() => api(`/providers/${id}/login`, "POST")); if (r) { signing.add(id); setMsg({ ...msg, [id]: r.message }); toast(r.message); if (r.url) window.open(r.url, "_blank", "noopener"); } };
   return !providers ? <Loading /> : <ul className="accounts">{providers.map((p) => <li key={p.id}><div><b>{p.name}</b>{!p.installed ? <SetupText id={TOOL[p.id]} job={jobs?.[TOOL[p.id]]} /> : <span className="dim">{p.signedIn ? `Signed in${p.plan ? `, ${p.plan[0].toUpperCase()}${p.plan.slice(1)} plan` : ""}` : p.error ?? msg[p.id] ?? "Not signed in"}</span>}</div>{!p.installed ? <InstallBtn id={TOOL[p.id]} job={jobs?.[TOOL[p.id]]} primary /> : p.signedIn ? plain ? <span className="ok-t"><Check size={14} />Ready</span> : <Btn title={`Also signs you out of ${INFO[TOOL[p.id]].name} on this computer`} onClick={() => confirm(`This also signs you out of ${INFO[TOOL[p.id]].name} on this computer. Continue?`) && attempt(() => api(`/providers/${p.id}/logout`, "POST"))}>Sign out</Btn> : <Btn kind="primary" onClick={() => login(p.id)}>Sign in</Btn>}</li>)}</ul>;
 }
 const Row = ({ name, about, children }: { name: string; about?: ReactNode; children: ReactNode }) => <div className="set-row"><div><b>{name}</b>{about && <span>{about}</span>}</div>{children}</div>;

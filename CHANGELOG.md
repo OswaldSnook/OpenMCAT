@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4
+
+- One download, OpenMCAT.dmg, for Apple silicon and Intel Macs. It shows what to do, including when macOS blocks the first open.
+- Opened from Downloads or the disk image, the app offers to move itself to Applications, so it can keep itself up to date.
+- A one-line install for Terminal, in the README.
+- Skipping the introduction goes to setup, and the app tells you when signing in has worked.
+- Custom animations install from a fixed list of parts with checksums, so a change elsewhere cannot break them.
+- Every release is first tried on a clean setup, for both kinds of Mac.
+
 ## 1.0.3
 
 - Install buttons for Codex, Claude Code, Anki and custom animations, in the introduction and in Settings. No Terminal needed.

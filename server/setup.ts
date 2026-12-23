@@ -1,7 +1,6 @@
 // One-click installs of the free programs OpenMCAT works with. Each comes from its own maker, and only starts when the student clicks.
 // The tutor cannot reach any of this.
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
@@ -36,20 +35,17 @@ async function get(url: string, from: RegExp, who: string): Promise<Response> {
   return r;
 }
 // Saves to disk while adding up the checksum. A connection that goes quiet for a minute counts as lost.
-export async function save(r: Response, path: string, who: string, onPct: (n: number) => void): Promise<string> {
+export async function save(r: Response, path: string, who: string, onPct: (n: number) => void, most = GB): Promise<string> {
   const total = Number(r.headers.get("content-length")) || 0, sum = createHash("sha256"), out = Bun.file(path).writer(), src = r.body!.getReader(); let n = 0;
   try {
     for (;;) {
       let t: Timer; const { done, value } = await Promise.race([src.read(), new Promise<never>((_, no) => { t = setTimeout(() => no(new Error("quiet")), 60000); })]).finally(() => clearTimeout(t));
       if (done) break;
-      sum.update(value); out.write(value); await out.flush(); n += value.length; if (total) onPct(Math.min(99, Math.floor((n / total) * 100)));
+      if ((n += value.length) > most) throw new Error("too big"); // Never fill the disk
+      sum.update(value); out.write(value); await out.flush(); if (total) onPct(Math.min(99, Math.floor((n / total) * 100)));
     }
   } catch { src.cancel().catch(() => {}); throw new Error(`The connection to ${who} was lost. Try again.`); } finally { await out.end(); }
   return sum.digest("hex");
-}
-function room(need: number) {
-  const { bavail, bsize } = (fs as any).statfsSync(home()); // Missing from the types only
-  if (Number(bavail) * Number(bsize) < need) throw new Error(`Not enough free space on this Mac. This needs about ${need / GB} GB.`);
 }
 const tidy = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
 // In a group of its own, so stopping it also stops whatever it started, and it can never wait for typing in a terminal
@@ -58,6 +54,11 @@ async function run(cmd: string[], env = cleanEnv(), ms = 60000): Promise<{ ok: b
   const t = setTimeout(() => stop(p), ms), [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]), code = await p.exited;
   clearTimeout(t); running.delete(p);
   return { ok: code === 0, out, last: (tidy(err).at(-1) ?? tidy(out).at(-1) ?? "").slice(0, 300) };
+}
+// Asked of macOS itself: Bun's own reading of free space is wrong on Intel Macs
+export async function room(need: number) {
+  const free = Number((await run(["/bin/df", "-Pk", home()])).out.trim().split("\n").at(-1)?.split(/\s+/)[3]) * 1024;
+  if (free < need) throw new Error(`Not enough free space on this Mac. This needs about ${need / GB} GB.`); // An unreadable answer does not stop the install
 }
 const stop = (p: Bun.Subprocess) => { try { process.kill(-p.pid, "SIGTERM"); } catch { p.kill(); } };
 const temp = (at: string) => { const d = mkdtempSync(at); temps.add(d); return d; }, drop = (d: string) => { rmSync(d, { recursive: true, force: true }); temps.delete(d); };
@@ -70,7 +71,7 @@ const TOOLS = {
   claude: { name: "Claude Code", who: "Anthropic", url: "https://claude.ai/install.sh", from: /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/, shell: "/bin/bash", env: {} as Record<string, string> },
 };
 export async function installTool(id: "codex" | "claude", tell: Tell) {
-  const t = TOOLS[id]; room(1.5 * GB); tell(`Downloading ${t.name}`);
+  const t = TOOLS[id]; await room(1.5 * GB); tell(`Downloading ${t.name}`);
   const text = await (await get(t.url, t.from, t.who)).text();
   if (!/^#!\/bin\/(ba)?sh\b/.test(text) || text.length > 1e6) throw new Error(`${t.who} did not send an installer. Try again later.`);
   await scratch(async (dir) => {
@@ -86,7 +87,7 @@ export async function installTool(id: "codex" | "claude", tell: Tell) {
 const signed = async (app: string) => (await run(["/usr/bin/codesign", "--verify", "--deep", "--strict", `-R=anchor apple generic and identifier "net.ankiweb.anki" and certificate leaf[subject.OU] = "${ANKI_TEAM}"`, app], cleanEnv(), 180000)).ok;
 const writable = (d: string) => { try { accessSync(d, constants.W_OK); return true; } catch { return false; } };
 async function installAnkiApp(tell: Tell) {
-  room(2 * GB); tell("Finding the newest Anki");
+  await room(2 * GB); tell("Finding the newest Anki");
   const rel: any = await (await get("https://api.github.com/repos/ankitects/anki/releases/latest", /^api\.github\.com$/, "GitHub")).json().catch(() => null), end = process.arch === "arm64" ? "apple" : "intel";
   const a = rel?.assets?.find((x: any) => new RegExp(`^anki-[\\d.]+-mac-${end}\\.dmg$`).test(x.name)), want = String(a?.digest ?? "").match(/^sha256:([0-9a-f]{64})$/)?.[1];
   if (!a || !want || !String(a.browser_download_url).startsWith("https://github.com/ankitects/anki/")) throw new Error("Anki has no download for this Mac right now. You can get it from apps.ankiweb.net.");
@@ -110,10 +111,10 @@ export const point = (v: string) => { const [y, m, p] = v.split(".").map((x) => 
 // The same file, folder and details Anki writes when you choose Get Add-ons
 export async function installAddon(tell: Tell) {
   tell("Adding AnkiConnect"); const v = (await run(["/usr/bin/plutil", "-extract", "CFBundleShortVersionString", "raw", join(ankiApp()!, "Contents/Info.plist")])).out.trim();
-  const r = await get(`https://ankiweb.net/shared/download/${ADDON}?v=2.1&p=${point(v) || 250900}`, /(^|\.)ankiweb\.net$/, "AnkiWeb"), zip = new Uint8Array(await r.arrayBuffer()), q = new URL(r.url || "https://ankiweb.net").searchParams, num = (k: string) => Number(q.get(k)) || 0;
-  if (zip.length > 20e6) throw new Error("AnkiWeb did not send the add-on. Try again later.");
-  let files: Record<string, Uint8Array>; try { files = unzipSync(zip); } catch { throw new Error("AnkiWeb did not send the add-on. Try again later."); }
-  if (!files["__init__.py"]) throw new Error("AnkiWeb did not send the add-on. Try again later.");
+  const r = await get(`https://ankiweb.net/shared/download/${ADDON}?v=2.1&p=${point(v) || 250900}`, /(^|\.)ankiweb\.net$/, "AnkiWeb"), q = new URL(r.url || "https://ankiweb.net").searchParams, num = (k: string) => Number(q.get(k)) || 0;
+  let files: Record<string, Uint8Array> = {}, size = 0;
+  try { await scratch(async (dir) => { const f = join(dir, "add-on"); await save(r, f, "AnkiWeb", () => {}, 20e6); files = unzipSync(new Uint8Array(await Bun.file(f).arrayBuffer()), { filter: (x) => (size += x.originalSize) < 50e6 }); }); } catch { throw new Error("AnkiWeb did not send the add-on. Try again later."); }
+  if (!files["__init__.py"] || size >= 50e6) throw new Error("AnkiWeb did not send the add-on. Try again later.");
   mkdirSync(addons(), { recursive: true }); const stage = temp(join(dirname(addons()), ".openmcat-"));
   try {
     for (const [name, data] of Object.entries(files)) { const p = resolve(stage, name); if (name.endsWith("/") || !p.startsWith(stage + sep)) continue; mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, data); }
@@ -128,7 +129,7 @@ export function openAnki() { const a = ankiApp(); if (!a) throw new Error("Anki 
 const work: Record<Item, (tell: Tell) => Promise<any>> = {
   codex: (t) => installTool("codex", t), claude: (t) => installTool("claude", t),
   anki: async (t) => { if (!ankiApp()) await installAnkiApp(t); if (!hasAddon()) await installAddon(t); },
-  animations: async (t) => { room(1.5 * GB); t("Downloading Manim"); await setupManim(); },
+  animations: async (t) => { await room(1.5 * GB); t("Downloading Manim"); await setupManim(); },
 };
 const DONE: Record<Item, string> = { codex: "Codex is installed. Sign in with ChatGPT next.", claude: "Claude Code is installed. Sign in with Claude next.", anki: "Anki is ready. Open it to start syncing.", animations: "Animations are ready." };
 // Answers at once. Progress arrives as "setup" events, so the student can leave the page and keep studying.

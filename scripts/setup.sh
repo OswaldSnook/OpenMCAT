@@ -16,7 +16,8 @@ else
   if command -v brew >/dev/null; then for p in pkgconf; do brew list "$p" >/dev/null 2>&1 || { echo "  Animations need $p. Run: brew install pkgconf"; echo "  Then run this again."; exit 1; }; done; fi
   uv venv -q --python 3.13 python/.venv
   bash scripts/build-pycairo.sh >/dev/null
-  uv pip install -q --python python/.venv/bin/python --find-links python/wheels --only-binary pycairo 'manim[typst]==0.22.1'
+  uv pip install -q --python python/.venv/bin/python --no-index --find-links python/wheels --no-deps pycairo srt
+  uv pip install -q --python python/.venv/bin/python --require-hashes --no-deps --only-binary :all: -r python/manim.lock
 fi
 
 echo "4/4 Rendering built-in animations"

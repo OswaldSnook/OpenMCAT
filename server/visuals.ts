@@ -16,15 +16,15 @@ export const stopManimSetup = () => setupProc?.kill();
 export async function setupManim() {
   if (manimReady()) return { ready: true };
   const uv = [join(ROOT, "bin/uv"), which("uv")].find((x) => x && existsSync(x)); if (!uv) throw new Error("Animations need uv. Install it from docs.astral.sh/uv, then try again.");
-  // The app brings its own pycairo, because there is no ready-made one for Macs
-  const own = existsSync(WHEELS) && readdirSync(WHEELS).some((f) => /^pycairo-.*\.whl$/.test(f)) ? ["--find-links", WHEELS, "--only-binary", "pycairo"] : [];
+  // The app brings the two parts that have no ready-made Mac version. The rest is an exact list with checksums, so a new release somewhere cannot break or change the install.
+  const own = existsSync(WHEELS) && readdirSync(WHEELS).some((f) => /^pycairo-.*\.whl$/.test(f)) ? [["--no-index", "--find-links", WHEELS, "--no-deps", "pycairo", "srt"], ["--require-hashes", "--no-deps", "--only-binary", ":all:", "-r", join(LIB, "manim.lock")]] : [["manim[typst]==0.22.1"]];
   setup ??= (async () => {
     mkdirSync(VENV, { recursive: true }); writeFileSync(HALF, "");
-    for (const args of [["venv", "--python", "3.13", "--allow-existing", VENV], ["pip", "install", "--python", PY, ...own, "manim[typst]==0.22.1"]]) {
+    for (const args of [["venv", "--python", "3.13", "--allow-existing", VENV], ...own.map((x) => ["pip", "install", "--python", PY, ...x])]) {
       const p = Bun.spawn([uv, ...args], { env: cleanEnv(), stdout: "ignore", stderr: "pipe" }); setupProc = p; const err = await new Response(p.stderr).text();
       if (await p.exited) {
         rmSync(join(DATA, "python"), { recursive: true, force: true }); console.error(err.trim().slice(-3000));
-        throw new Error(/dns|connect|timed? ?out|network|request failed|fetch/i.test(err) ? "The download was cut off. Check your internet connection, then try again." : "Manim could not be installed on this Mac. The built-in animations still work.");
+        throw new Error(/dns error|tcp connect|connection|timed out|error sending request|Failed to (fetch|download)/i.test(err) ? "The download was cut off. Check your internet connection, then try again." : "Manim could not be installed on this Mac. The built-in animations still work.");
       }
     }
     const p = Bun.spawn([PY, "-c", "import manim"], { env: cleanEnv(), stdout: "ignore", stderr: "pipe" }), err = await new Response(p.stderr).text();

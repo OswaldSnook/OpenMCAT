@@ -2,9 +2,16 @@
 
 ## Install
 
-Download `OpenMCAT-<version>-arm64.dmg` from [Releases](https://github.com/OswaldSnook/OpenMCAT/releases/latest), open it, and drag OpenMCAT to Applications. It runs on Apple silicon Macs with macOS 14 or later.
+1. **[Download OpenMCAT](https://github.com/OswaldSnook/OpenMCAT/releases/latest/download/OpenMCAT.dmg)**. It works on every Mac with macOS 14 or later.
+2. Open the download and drag OpenMCAT onto Applications.
+3. Open OpenMCAT. macOS blocks it the first time, because the app is not signed with an Apple Developer ID. Choose **Done**, open **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway**. You do this once.
+4. The introduction sets up the rest: your ChatGPT or Claude plan, your exam date and, if you like, Anki.
 
-The app is not signed with an Apple Developer ID, so macOS blocks a copy downloaded in a browser the first time. Open System Settings > Privacy & Security, scroll down, and choose Open Anyway.
+Or paste this into Terminal. It does steps 1 to 3, checks the download, and needs no password:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OswaldSnook/OpenMCAT/main/scripts/install.sh | bash
+```
 
 ## Updates
 
@@ -26,7 +33,7 @@ bun run setup
 bun run build:mac
 ```
 
-This makes `dist/OpenMCAT.app` and `dist/OpenMCAT.dmg`. Drag the app to Applications and open it. You need an Apple silicon or Intel Mac with macOS 14 or later; the build matches the Mac it runs on.
+This makes `dist/OpenMCAT.app` and `dist/OpenMCAT.dmg`. Drag the app to Applications and open it. You need a Mac with macOS 14 or later. The build matches the Mac it runs on; `UNIVERSAL=1` makes one for every Mac.
 
 Setup needs [Bun](https://bun.sh) and, for animations, [uv](https://docs.astral.sh/uv) plus `brew install pkgconf`. The app also needs [Codex](https://developers.openai.com/codex) for ChatGPT or [Claude Code](https://code.claude.com) for Claude. A short introduction runs on first launch and can install either one, Anki and custom animations; replay it from the Help menu.
 

@@ -40,6 +40,13 @@ test("downloads report progress and the checksum of what was saved", async () =>
   expect(readFileSync(f, "utf8")).toBe("hello"); expect(sum).toBe(new Bun.CryptoHasher("sha256").update("hello").digest("hex")); expect(seen.at(-1)).toBe(99);
   const cut = new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3)); }, pull(c) { c.error(new Error("reset")); } })); await expect(T.save(cut, f, "GitHub", () => {})).rejects.toThrow("The connection to GitHub was lost");
 });
+test("a download that never ends, or an add-on that unpacks to something huge, is refused", async () => {
+  await expect(T.save(new Response("x".repeat(100)), join(home, "f"), "GitHub", () => {}, 50)).rejects.toThrow("lost");
+  fakeAnki(); serve(zipSync({ "__init__.py": strToU8("ok"), "big.bin": new Uint8Array(60e6) })); await expect(T.installAddon(tell)).rejects.toThrow("did not send the add-on"); expect(existsSync(addon())).toBe(false);
+});
+test("free space is read from the Mac, and too little is refused", async () => {
+  await T.room(1); await expect(T.room(1e18)).rejects.toThrow("Not enough free space");
+});
 test("AnkiConnect lands where Anki looks for it, and nowhere else", async () => {
   fakeAnki(); expect(T.setupStatus()).toMatchObject({ ankiApp: true, anki: { installed: false } });
   serve(zipSync({ "__init__.py": strToU8("ok"), "web/x.py": strToU8("x"), "../../../escaped.py": strToU8("bad") }), { url: "https://ankiweb.net/svc/x?t=17&minpt=15&maxpt=260800&bidx=2" }); await T.installAddon(tell);

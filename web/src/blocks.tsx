@@ -2,7 +2,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, RotateCcw, Table2 } from "lucide-react";
 import { Structure } from "./structure";
-import { P, cycle, flow, wrap, type N } from "./graph";
+import { P, cycle, flow, type N } from "./graph";
+import { side, under, wrap } from "./label";
 import { Md } from "./md";
 import { Key, Pattern, nf, shape, ticks, useW } from "./plot";
 import { Seg } from "./kit";
@@ -26,10 +27,11 @@ function Diagram({ p }: any) {
 const stop = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 const notes = (p: any) => [p.caption && stop(p.caption), p.error_bars && stop(`Error bars show ${p.error_bars.replace(/^\s*error bars (show|are|represent|indicate|mean)\s+/i, "")}`), p.n && stop(`Sample size: ${p.n}`), p.mark_means && stop(p.mark_means)].filter(Boolean).join(" ");
 export function Figure({ p }: any) {
-  const [hv, setHv] = useState<{ s: number; i: number } | null>(null), [tab, setTab] = useState(false), box = useRef<HTMLDivElement>(null), pat = useId(), W = useW(box), H = W < 420 ? 280 : 320, L = 58, R = 14, T = 20, B = 52, bar = p.kind === "bar", ser: any[] = p.series;
+  const [hv, setHv] = useState<{ s: number; i: number } | null>(null), [tab, setTab] = useState(false), box = useRef<HTMLDivElement>(null), pat = useId(), W = useW(box), R = 14, T = 20, bar = p.kind === "bar", ser: any[] = p.series;
   const cats: string[] = bar ? [...new Set(ser.flatMap((s) => s.points.map((q: any) => String(q.x))) as string[])] : [], ys = ser.flatMap((s) => s.points.flatMap((q: any) => [q.y + (q.error ?? 0), q.y - (q.error ?? 0)])), xs = bar ? [] : ser.flatMap((s) => s.points.map((q: any) => +q.x));
   // Bars always start at zero. Lines and points zoom in when every value is far from it, as with exam scores
   const min = Math.min(...ys), near = !bar && min > 0 && min > Math.max(...ys) * 0.6 && Math.max(...ys) > min, lo = near ? min : Math.min(0, min), hi = Math.max(0, ...ys) || 1, y1 = hi + (hi - lo) * 0.1, y0 = near || lo < 0 ? lo - (hi - lo) * (near ? 0.15 : 0.06) : 0, few = [...new Set(xs)].sort((a, b) => a - b), X0 = Math.min(...xs), X1 = Math.max(...xs), padX = (X1 - X0 || 1) * 0.04;
+  const name = wrap(p.x_label ?? "", Math.floor((W - 72) / 6.7)).slice(0, 2), low = under(cats, (W - 90 - R) / Math.max(1, cats.length), 58), B = Math.max(52, low.drop + 23) + (name.length - 1) * 14, H = (W < 420 ? 280 : 320) + B - 52, { lines: up, L } = side(p.y_label ?? "", ticks([y0, y1]).map(nf), H - T - B, 58);
   const sy = (v: number) => H - B - ((v - y0) / (y1 - y0)) * (H - T - B), sx = (v: number) => L + ((v - X0 + padX) / (X1 - X0 + 2 * padX || 1)) * (W - L - R), band = (W - L - R) / Math.max(1, cats.length), bw = Math.min(46, (band * 0.72) / ser.length);
   const px = (s: number, q: any) => (bar ? L + band * (cats.indexOf(String(q.x)) + 0.5) + (s - (ser.length - 1) / 2) * (bw + 2) : sx(+q.x)), h = hv && ser[hv.s].points[hv.i];
   return <div className="plot fig" ref={box}><div className="legend">{ser.length > 1 && ser.map((s, i) => <span key={i}><Key n={i + 1} kind={p.kind} />{s.label}</span>)}<span className="grow" /><button type="button" className="chip" aria-pressed={tab} onClick={() => setTab(!tab)}><Table2 size={14} />Table</button></div>
@@ -37,8 +39,8 @@ export function Figure({ p }: any) {
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${p.y_label} against ${p.x_label}`} onPointerLeave={() => setHv(null)}>
         {bar && ser.map((_, i) => i > 0 && <Pattern key={i} id={`${pat}${i}`} n={i + 1} />)}
         {ticks([y0, y1]).map((t) => <g key={t}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} className="grid" /><text x={L - 8} y={sy(t) + 4} textAnchor="end">{nf(t)}</text></g>)}
-        {bar ? cats.map((c, i) => wrap(c, Math.max(9, Math.floor(band / 6.6))).slice(0, 2).map((l, k) => <text key={`${i}${k}`} x={L + band * (i + 0.5)} y={H - B + 16 + k * 13} textAnchor="middle">{l}</text>)) : (few.length <= 6 && few.every(Number.isInteger) && few.every((x, i) => !i || x - few[i - 1] === few[1] - few[0]) ? few : ticks([X0, X1], W < 420 ? 4 : 6)).map((t) => <text key={t} x={sx(t)} y={H - B + 18} textAnchor="middle">{nf(t)}</text>)}
-        <line x1={L} x2={W - R} y1={sy(near ? y0 : 0)} y2={sy(near ? y0 : 0)} className="axis" /><text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" className="lab">{p.x_label}</text><text transform={`translate(13 ${(T + H - B) / 2}) rotate(-90)`} textAnchor="middle" className="lab">{p.y_label}</text>
+        {bar ? low.rows.map((r, i) => r.map((l, k) => { const x = L + band * (i + 0.5), y = H - B + 16 + (low.tilt ? 0 : k * 13); return <text key={`${i}-${k}`} x={x} y={y} transform={low.tilt ? `rotate(-35 ${x} ${y}) translate(0 ${k * 13})` : undefined} textAnchor={low.tilt ? "end" : "middle"}>{l}</text>; })) : (few.length <= 6 && few.every(Number.isInteger) && few.every((x, i) => !i || x - few[i - 1] === few[1] - few[0]) ? few : ticks([X0, X1], W < 420 ? 4 : 6)).map((t) => <text key={t} x={sx(t)} y={H - B + 18} textAnchor="middle">{nf(t)}</text>)}
+        <line x1={L} x2={W - R} y1={sy(near ? y0 : 0)} y2={sy(near ? y0 : 0)} className="axis" />{name.map((l, i) => <text key={`u${i}`} x={(L + W - R) / 2} y={H - 4 - (name.length - 1 - i) * 14} textAnchor="middle" className="lab">{l}</text>)}{up.map((l, i) => <text key={`s${i}`} transform={`translate(${13 + i * 14} ${(T + H - B) / 2}) rotate(-90)`} textAnchor="middle" className="lab">{l}</text>)}
         {ser.map((s, si) => <g key={si}>{p.kind === "line" && <path d={P([...s.points].sort((a: any, b: any) => a.x - b.x).map((q: any) => [px(si, q), sy(q.y)]))} className={`curve k${si + 1} d${si + 1}`} />}
           {s.points.map((q: any, i: number) => { const x = px(si, q), on = hv?.s === si && hv.i === i, d = !bar ? "" : (() => { const a = sy(0), b = sy(q.y), r = Math.min(4, Math.abs(a - b)), d = b < a ? 1 : -1; return `M${x - bw / 2} ${a}V${b + d * r}Q${x - bw / 2} ${b} ${x - bw / 2 + r} ${b}H${x + bw / 2 - r}Q${x + bw / 2} ${b} ${x + bw / 2} ${b + d * r}V${a}Z`; })(); const ebar = q.error > 0 && <path className="ebar" d={`M${x} ${sy(q.y + q.error)}V${sy(q.y - q.error)}M${x - 4} ${sy(q.y + q.error)}h8M${x - 4} ${sy(q.y - q.error)}h8`} />; return <g key={i} onPointerEnter={() => setHv({ s: si, i })}>
             {bar ? <><path className={`f${si + 1}`} opacity={hv && !on ? 0.55 : 1} d={d} />{si > 0 && <path d={d} fill={`url(#${pat}${si})`} />}<rect x={x - bw / 2 - 1} y={T} width={bw + 2} height={H - T - B} fill="transparent" /></> : <><path d={shape(si + 1, x, sy(q.y), on ? 6.6 : 5.2)} className={`mk f${si + 1}`} />{ebar && <>{ebar}<path d={shape(si + 1, x, sy(q.y), on ? 5.6 : 4.2)} className={`f${si + 1}`} /></>}<circle cx={x} cy={sy(q.y)} r={13} fill="transparent" /></>}

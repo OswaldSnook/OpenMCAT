@@ -44,3 +44,19 @@ test("animations: no two share a name, since the later one silently replaces the
   const css = await Bun.file(new URL("../web/src/styles.css", import.meta.url)).text(), names = [...css.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]!);
   expect(names.length).toBeGreaterThan(3); expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
 });
+
+test("chart labels stay in the picture and off each other", async () => {
+  const { beside, long, names, nf, side, under } = await import("../web/src/label.ts"), { near } = await import("../web/src/models2.tsx"), r = dice(7);
+  expect([4e9, 0.0039, 12345, 0, 0.01, -2.5e-7, 9999, NaN].map(nf)).toEqual(["4×10⁹", "3.9×10⁻³", "1.2×10⁴", "0", "0.01", "-2.5×10⁻⁷", "10000", "–"]);
+  for (let i = 0; i < 400; i++) {
+    const b = 280 + r() * 600, x = 54 + r() * (b - 54), s = "x".repeat(1 + r() * 12), at = beside(x, s, r() < 0.5 ? "l" : "r", 54, b), w = long(s, 13); expect(at === "l" ? x - 10 - w >= 54 : x + 10 + w <= b).toBe(true);
+    const ls = Array.from({ length: 3 }, (_, k) => ({ x: 54 + ((b - 70) * (k + 1) * r()) / 3, label: `${k} t½` })), put = names(ls, b), at2 = ls.flatMap((l, k) => (put[k] ? [put[k] === "end" ? [l.x - 5 - long(l.label), l.x - 5] : [l.x + 5, l.x + 5 + long(l.label)]] : [])); expect(put[0]).not.toBeNull();
+    at2.forEach(([p, q], k) => { expect(q!).toBeLessThanOrEqual(b); at2.slice(k + 1).forEach(([c, d]) => expect(p! < d! && q! > c!).toBe(false)); });
+    const h = 180 + r() * 100, { lines, L } = side("word ".repeat(1 + r() * 40) + "y".repeat(r() * 60), ["-1.2×10⁻³"], h, 54); expect(lines.length).toBeLessThanOrEqual(3); expect(L).toBeGreaterThanOrEqual(54); for (const l of lines) expect(long(l)).toBeLessThanOrEqual(h + 14);
+  }
+  for (const [W, n] of [[280, 5], [410, 5], [410, 12], [900, 3], [280, 1]] as const) {
+    const band = (W - 104) / n, u = under(Array.from({ length: n }, (_, i) => ["Control (saline)", "Propranolol + isoproterenol", "KO", "a b c d e f g h i j k l m n o p q r s t u v"][i % 4]!), band, 58); // names keep to their own place, or run down to the left without leaving the picture
+    for (const l of u.rows.flat()) expect(u.tilt ? long(l) * 0.82 <= 58 + band / 2 + 1 : long(l) <= band).toBe(true); expect(u.drop).toBeLessThan(120);
+  } expect(under(["Propranolol + isoproterenol"], 95, 58)).toMatchObject({ tilt: false, rows: [["Propranolol +", "isoproterenol"]] });
+  expect(near([[250, 44], [150, 44], [100, 61], [75, 80]]).map((x) => x[0])).toEqual(["250, 150", "100", "75"]);
+});

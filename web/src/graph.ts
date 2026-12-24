@@ -1,8 +1,8 @@
 // Where the boxes and arrows of a diagram go
 import dagre from "@dagrejs/dagre";
+import { wrap } from "./label";
 
 export type N = { id: string; label: string; note?: string; tone?: string; x: number; y: number; w: number; h: number; lines: string[]; notes: string[] };
-export const wrap = (s: string, n: number) => { const out: string[] = []; let l = ""; for (const w of s.split(/\s+/)) { if (l && (l + " " + w).length > n) { out.push(l); l = w; } else l = l ? `${l} ${w}` : w; } out.push(l); return out; };
 const size = (n: any, slim = false): N => { const lines = wrap(n.label, slim ? 14 : 20), notes = n.note ? wrap(n.note, slim ? 19 : 26) : []; return { ...n, lines, notes, w: Math.max(72, Math.max(...lines.map((l) => l.length * 7.7), ...notes.map((l) => l.length * 6.3)) + 30), h: lines.length * 18 + notes.length * 15 + 20, x: 0, y: 0 }; };
 const inside = (n: N, x: number, y: number, pad = 5) => Math.abs(x - n.x) < n.w / 2 + pad && Math.abs(y - n.y) < n.h / 2 + pad;
 export const P = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");

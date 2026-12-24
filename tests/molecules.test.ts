@@ -41,7 +41,7 @@ test("proteins: known names go straight to a checked entry, others give a list, 
 });
 test("protein files: one copy of each atom, no water, and only the backbone when huge", () => {
   const t = slim(cif([atom({}), atom({ label_alt_id: "B", auth_seq_id: 2, id: 2 }), atom({ label_alt_id: "C", auth_seq_id: 2, id: 3 }), atom({ label_comp_id: "HOH", group_PDB: "HETATM", id: 4 }), atom({ type_symbol: "H", id: 5 }), atom({ pdbx_PDB_model_num: 2, id: 6 }), atom({ label_atom_id: `"O5'"`, id: 7 })])).text.split("\n").filter((l) => /^ATOM|^HETATM/.test(l));
-  expect(t.map((l) => l.split(" ")[1])).toEqual(["1", "2", "7"]); const big = slim(cif([atom({}), atom({ label_atom_id: "CB", id: 2 }), atom({ label_atom_id: `"O5'"`, id: 3 })]), 2); expect(big.part).toBe("backbone"); for (const n of ["CA", "O", "P", "OP2", `"O5'"`, "N1"]) expect(slim(cif([atom({ label_atom_id: n }), atom({}), atom({})]), 2).text).toContain(` ${n} . `); // without OP2 the viewer leaves out all RNA expect(big.text).not.toContain(" CB ");
+  expect(t.map((l) => l.split(" ")[1])).toEqual(["1", "2", "7"]); const big = slim(cif([atom({}), atom({ label_atom_id: "CB", id: 2 }), atom({ label_atom_id: `"O5'"`, id: 3 })]), 2); expect(big.part).toBe("backbone"); for (const n of ["CA", "O", "P", "OP2", `"O5'"`, "N1"]) expect(slim(cif([atom({ label_atom_id: n }), atom({}), atom({})]), 2).text).toContain(` ${n} . `); /* without OP2 the viewer leaves out all RNA */ expect(big.text).not.toContain(" CB ");
   for (const s of ["", "data_x", cif([])]) expect(() => slim(s)).toThrow("no atoms"); for (const s of [null, "", "a\nb\nc\nd", mol(1, true), mol(1).slice(0, 90)]) expect(firstMol(s)).toBeNull();
 });
 test("busy services are retried, odd input is refused, and nothing is written outside the folder", async () => {
@@ -50,4 +50,13 @@ test("busy services are retried, odd input is refused, and nothing is written ou
   calls = []; for (const a of [{}, { name: "  " }, { ref: "../../openmcat.db" }, { ref: "cid-1/../x" }, { ref: "app-nope" }, { smiles: "C\nC" }, { smiles: "<script>" }, { smiles: "C".repeat(1001) }, { pdb_id: "12345" }]) await expect(find(a as any)).rejects.toThrow(); expect(calls).toEqual([]);
   const before = existsSync(DIR) ? readdirSync(DIR) : []; expect(before.every((f) => /^cid-10836\.(sdf|json)$/.test(f))).toBe(true);
   reply = () => new Response(mol(10836)); calls = []; await Promise.allSettled([find({ name: "same" }), find({ name: "same" })]); expect(calls.filter((c) => c.includes("record_type")).length).toBe(1); // asked twice at once, looked up once
+});
+test("a molecule is never shown without its metal, and group names show a typical member and say so", async () => {
+  const parent = (whole: string, bare: string) => (u: string, b: string) => (u.includes("record_type=3d") ? (b === "cid=7612" ? new Response(mol(7612)) : no()) : u.includes("cids_type=parent") ? J({ IdentifierList: { CID: [7612] } }) : u.includes("/property/") ? facts(b === "cid=7612" ? { CID: 7612, Title: "Bare", MolecularFormula: bare } : { CID: 7611, Title: "Whole", MolecularFormula: whole, HeavyAtomCount: 90 }) : no());
+  reply = parent("C10H10Fe", "C5H6"); calls = []; await expect(find({ name: "ferrocene" })).rejects.toThrow("most metal compounds"); expect(calls.some((c) => c.includes("graphql"))).toBe(false);
+  reply = parent("C34H36MgN6O6S2", "C17H19N3O3S"); expect(((await find({ name: "nexium" })) as any).shape.name).toBe("Bare"); reply = parent("C7H5NaO2", "C7H6O2"); expect(((await find({ name: "sodium benzoate" })) as any).shape.name).toBe("Bare");
+  const sent: string[] = []; reply = (u, b) => { sent.push(b); return u.includes("record_type=3d") ? new Response(mol(5)) : facts({ CID: 5, Title: "Cellotetraose" }); };
+  expect(((await find({ name: "Cellulose" })) as any).shape.name).toBe("Cellulose (four glucose units)"); expect(sent[0]).toBe("name=cellotetraose"); expect(((await find({ name: "vitamin D" })) as any).shape.name).toBe("Vitamin D3");
+  reply = (u) => (u.endsWith("TGL_ideal.sdf") ? new Response(mol(0)) : no()); expect(((await find({ name: "triglyceride" })) as any).shape).toMatchObject({ ref: "lig-TGL", name: "Triglyceride (tristearin)" });
+  reply = no; for (const n of ["!!!", "constructor", "__proto__"]) await expect(find({ name: n })).rejects.toThrow("No 3D structure");
 });

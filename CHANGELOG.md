@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.11
+
+- Labels in the visuals stay inside the picture and off each other, even with a slider pushed all the way.
+- Long axis names and group names in charts take more lines, or are tilted, so they can be read. They used to be cut off or run into each other.
+- Labels in drawn visuals are larger in the side panel.
+- Very large and very small numbers read like 3.9×10⁻³, as on the exam.
+- 3D lookups never show a molecule without its metal. Ferrocene used to open as cyclopentadiene.
+- Vitamin D, triglyceride, ceramide, ubiquinone, starch, cellulose, prostaglandin and bile acid open in 3D. For a long chain or a whole group, the name says which piece or member you see.
+
 ## 1.0.10
 
 - See the real 3D structure of almost any molecule or protein. Ask the tutor, search with ⌘K, or use the box on the Visuals page. Small molecules come from PubChem, and proteins from the Protein Data Bank. Only the name or formula is sent. What you open is kept, and the tutor's structures open again without internet.

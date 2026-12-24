@@ -20,6 +20,7 @@ import { sampleChat } from "./sample.ts";
 import { MODELS, handleMcp } from "./tools.ts";
 import { providers } from "./providers/index.ts";
 import { codexUsage, stopCodex } from "./providers/codex.ts";
+import { withData } from "./molecules.ts";
 import * as plan from "./plan.ts";
 import { PERCENTILE_SOURCE, sectionPercentile, totalPercentile } from "../content/percentiles.ts";
 import { startPhone, stopPhone } from "./phone.ts";
@@ -140,6 +141,7 @@ const routes: [string, RegExp, (c: Ctx) => any][] = [
   ["POST", /^\/images$/, async (c) => ({ url: await notes.saveImage(await (await file((await c.form()).get("file") as any)).arrayBuffer()) })],
   ["POST", /^\/phone$/, startPhone], ["DELETE", /^\/phone$/, () => { stopPhone(); return {}; }],
   ["GET", /^\/setup$/, setupStatus], ["POST", /^\/setup\/anki\/open$/, openAnki], ["POST", /^\/setup\/(\w+)$/, (c) => install(c.p[0])],
+  ["GET", /^\/structure$/, (c) => withData(Object.fromEntries(["ref", "name", "smiles", "pdb_id", "kind"].map((k) => [k, c.url.searchParams.get(k) ?? undefined])))],
   ["GET", /^\/visuals$/, () => ({ gallery: visuals.gallery(), mine: visuals.listVisuals() })], ["GET", /^\/visuals\/(\w+)$/, (c) => need(visuals.getVisual(c.p[0]))],
   ["DELETE", /^\/visuals\/(\w+)$/, (c) => { db.query("DELETE FROM visuals WHERE id=?").run(c.p[0]); return {}; }],
 ];

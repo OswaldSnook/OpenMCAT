@@ -25,6 +25,6 @@ export function checkSpec(model: string, p: any) {
   } else if (model === "compare") {
     if (!Array.isArray(p.columns) || p.columns.length < 2 || p.columns.length > 5) bad("Give 2 to 5 columns."); if (!Array.isArray(p.rows) || !p.rows.length || p.rows.length > 14) bad("Give 1 to 14 rows.");
     for (const r of p.rows) if (!Array.isArray(r.cells) || r.cells.length !== p.columns.length) bad(`Row "${r.label}" needs ${p.columns.length} cells, one per column.`);
-  } else if (model === "structure") { if (!STRUCTURES[p.structure]) bad(`Choose one of: ${Object.keys(STRUCTURES).join(", ")}.`); }
+  } else if (model === "structure") { if (!p.ref && !STRUCTURES[p.structure]) bad(`Choose one of: ${Object.keys(STRUCTURES).join(", ")}.`); }
   return p;
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.10
+
+- See the real 3D structure of almost any molecule or protein. Ask the tutor, search with ⌘K, or use the box on the Visuals page. Small molecules come from PubChem, and proteins from the Protein Data Bank. Only the name or formula is sent. What you open is kept, and the tutor's structures open again without internet.
+- Small molecules can be shown as ball and stick, space-filling or sticks. Molecules the tutor draws flat have a See in 3D button.
+- 3D structures fit their box and open from their widest side.
+- Diagrams always fit. Arrows and labels at the edge used to be cut off, even in the large view. Wide diagrams now use narrower boxes, and Open large fills the window.
+- OpenMCAT opens a little smaller, at 90%, so more fits on the screen. If you already picked a size with Zoom In or Zoom Out, it stays. Default Size (⌘0) goes back to 90%.
+- The side panel opens in place. It used to fly across the screen first.
+- The window buttons line up with the top bar at every size.
+- The electrode menus in the galvanic cell stay open, so you can choose a metal. They used to close as soon as they opened.
+- Clicks and keyboard focus are no longer lost in the question list of a timed block.
+
 ## 1.0.9
 
 - Quitting, closing the window or reloading saves what you just typed, including your latest answers in a timed block. If a form is half filled in or a message is still waiting to be sent, OpenMCAT asks first.

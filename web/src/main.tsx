@@ -72,9 +72,10 @@ function Panel({ s, providers }: { s: State; providers: ProviderInfo[] | null })
     {l.tabs.map((x) => <div key={x.key} className="tab-body" hidden={x.key !== l.active}><Safe at={x.path}><ToolView path={x.path} s={s} providers={providers} /></Safe></div>)}</section>;
 }
 const RAIL = [["library", "reference"], ["notes", "visuals"], ["cards", "practice"]];
+const RailBtn = ({ k, on }: { k: string; on: boolean }) => { const t = toolOf(k), I = t.icon, i = TOOLS.findIndex((x) => x.key === k); return <button type="button" className="icon-btn" aria-label={t.name} data-tip={i > 4 && i < 8 ? `${t.name}  ⌘${i + 1}` : t.name} aria-pressed={on} onClick={() => toggleTool(k)}><I size={16} /></button>; };
 function Rail() {
-  const l = useLayout(), n = (k: string) => TOOLS.findIndex((t) => t.key === k), Tool = ({ k }: { k: string }) => { const t = toolOf(k), I = t.icon, i = n(k); return <button type="button" className="icon-btn" aria-label={t.name} data-tip={i > 4 && i < 8 ? `${t.name}  ⌘${i + 1}` : t.name} aria-pressed={l.open && l.active === k} onClick={() => toggleTool(k)}><I size={16} /></button>; };
-  return <nav className="rail" aria-label="Study tools"><button type="button" className="icon-btn st" aria-label="Session details" data-tip="Session details" disabled={!!l.page || !l.chat} onClick={() => dispatchEvent(new Event("status"))}><PanelTop size={16} /></button>{RAIL.map((g) => <div key={g[0]}>{g.map((k) => <Tool key={k} k={k} />)}</div>)}<span className="grow" /><Timer /></nav>;
+  const l = useLayout();
+  return <nav className="rail" aria-label="Study tools"><button type="button" className="icon-btn st" aria-label="Session details" data-tip="Session details" disabled={!!l.page || !l.chat} onClick={() => dispatchEvent(new Event("status"))}><PanelTop size={16} /></button>{RAIL.map((g) => <div key={g[0]}>{g.map((k) => <RailBtn key={k} k={k} on={l.open && l.active === k} />)}</div>)}<span className="grow" /><Timer /></nav>;
 }
 function App() {
   const l = useLayout(), { data: s, error, reload } = useApi<State>("/state", ["state"]), { data: providers } = useApi<ProviderInfo[]>("/providers", ["providers"]), { data: chats } = useApi<any[]>("/chats", ["chats"]), { data: today } = useApi("/today", ["progress", "plan", "chats"]), toasts = useToasts(), [pal, setPal] = useState(false), [keys, setKeys] = useState(false), [intro, setIntro] = useState(false);

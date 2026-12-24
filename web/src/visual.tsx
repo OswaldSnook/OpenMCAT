@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { LoaderCircle, Maximize2, MessageCircleQuestion } from "lucide-react";
 import { ask, go, useApi } from "./api";
 import { MODELS, Model } from "./models";
-import { nameTab } from "./store";
+import { nameTab, set as setLayout } from "./store";
 import { IconBtn, Loading } from "./ui";
 
 // Shows a frame from inside the animation until it is played, then starts from the beginning
@@ -15,7 +15,7 @@ export function Visual({ id, large }: { id: string; large?: boolean }) {
   const { data: v, error } = useApi(`/visuals/${id}`, ["visual"]);
   useEffect(() => { if (large && v?.title) nameTab(`visual:${id}`, v.title); }, [v?.title]);
   if (error) return <p className="dim">This visual was deleted.</p>; if (!v) return <Loading />;
-  return <figure className={`visual ${large ? "large" : ""}`}><figcaption><b>{v.title}</b>{v.status === "ready" && <IconBtn label="Quiz me on this" onClick={() => ask(`Quiz me on “${v.title}” from memory, three short questions, one at a time.`)}><MessageCircleQuestion size={15} /></IconBtn>}{!large && v.status === "ready" && <IconBtn label="Open large" onClick={() => go(`/visual/${id}`)}><Maximize2 size={14} /></IconBtn>}</figcaption>
+  return <figure className={`visual ${large ? "large" : ""}`}><figcaption><b>{v.title}</b>{v.status === "ready" && <IconBtn label="Quiz me on this" onClick={() => ask(`Quiz me on “${v.title}” from memory, three short questions, one at a time.`)}><MessageCircleQuestion size={15} /></IconBtn>}{!large && v.status === "ready" && <IconBtn label="Open large" onClick={() => { go(`/visual/${id}`); if (v.spec?.model === "diagram") setLayout({ full: true }); /* the side panel can be narrower than the chat */ }}><Maximize2 size={14} /></IconBtn>}</figcaption>
     {v.kind === "interactive" ? <Model name={v.spec.model} params={v.spec.params} /> : v.status === "ready" ? <Film src={v.file} /> : v.status === "failed" ? <p className="dim">The animation did not render: {v.error}</p> : <div className="rendering" role="status"><LoaderCircle className="spin" size={18} />Rendering the animation. This takes 10 to 60 seconds.</div>}</figure>;
 }
 export const VisualPage = ({ id }: { id: string }) => <div className="page"><div className="page-in"><Visual id={id} large /></div></div>;

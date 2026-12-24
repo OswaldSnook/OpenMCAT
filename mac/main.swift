@@ -4,7 +4,8 @@ import Cocoa
 import WebKit
 import AVFoundation
 
-let bar = 28.0 // Center line of the top bar in the page, in points
+let bar = 28.0 // Center line of the top bar in the page, before zoom
+let normal = 0.9 // The size the page opens at until the student picks another
 
 final class Page: WKWebView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -72,7 +73,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     web = Page(frame: .zero, configuration: c)
     web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = false
     web.setValue(false, forKey: "drawsBackground")
-    let size = UserDefaults.standard.double(forKey: "zoom"); if size > 0 { scale(size) }
+    let size = UserDefaults.standard.double(forKey: "zoom"); show(size > 0 ? size : normal)
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "OpenMCAT"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
     window.minSize = NSSize(width: 480, height: 560); window.delegate = self; window.tabbingMode = .disallowed
@@ -101,7 +102,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     guard !window.styleMask.contains(.fullScreen) else { return }
     let b = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
     guard b.count == 3, let box = b[0].superview?.superview else { return }
-    let h = bar * 2
+    let h = bar * 2 * web.pageZoom
     box.frame = NSRect(x: box.frame.minX, y: window.frame.height - h, width: box.frame.width, height: h)
     for (i, v) in b.enumerated() { v.setFrameOrigin(NSPoint(x: 18 + Double(i) * 20, y: (h - v.frame.height) / 2)) }
   }
@@ -201,8 +202,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   @objc func reload(_ i: Any) { leave("Reload") { if $0 { self.web.reload() } } }
   @objc func bigger(_ i: Any) { scale(web.pageZoom + 0.1) }
   @objc func smaller(_ i: Any) { scale(web.pageZoom - 0.1) }
-  @objc func actual(_ i: Any) { scale(1) }
-  func scale(_ z: Double) { web.pageZoom = max(0.7, min(1.6, z)); UserDefaults.standard.set(Double(web.pageZoom), forKey: "zoom") }
+  @objc func actual(_ i: Any) { show(normal); UserDefaults.standard.removeObject(forKey: "zoom") }
+  func scale(_ z: Double) { show(z); UserDefaults.standard.set(Double(web.pageZoom), forKey: "zoom") }
+  // The window buttons keep their size, so the page has to know how much room to leave for them
+  func show(_ z: Double) {
+    web.pageZoom = max(0.7, min(1.6, z))
+    let s = "document.documentElement.style.setProperty('--z', \(web.pageZoom))", c = web.configuration.userContentController
+    c.removeAllUserScripts(); c.addUserScript(WKUserScript(source: s, injectionTime: .atDocumentStart, forMainFrameOnly: true)); js(s)
+    if window != nil { placeLights() }
+  }
   @objc func dataFolder(_ i: Any) { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("OpenMCAT")) }
   func buildMenu() {
     let main = NSMenu()
@@ -221,7 +229,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
     menu("View") { m in
       own(m, "Sidebar", "sidebar", "b"); own(m, "Study Panel", "work", "\\"); m.addItem(.separator())
-      for (t, s, k) in [("Actual Size", #selector(actual(_:)), "0"), ("Zoom In", #selector(bigger(_:)), "="), ("Zoom Out", #selector(smaller(_:)), "-"), ("Reload", #selector(reload(_:)), "r")] { m.addItem(withTitle: t, action: s, keyEquivalent: k).target = self }
+      for (t, s, k) in [("Default Size", #selector(actual(_:)), "0"), ("Zoom In", #selector(bigger(_:)), "="), ("Zoom Out", #selector(smaller(_:)), "-"), ("Reload", #selector(reload(_:)), "r")] { m.addItem(withTitle: t, action: s, keyEquivalent: k).target = self }
       m.addItem(.separator()); sys(m, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
     }
     menu("Study") { m in for (i, t) in ["Plan", "Cards", "Practice", "Mistakes", "Progress", "Notes", "Library", "Visuals"].enumerated() { own(m, t, "tool\(i)", "\(i + 1)") } }

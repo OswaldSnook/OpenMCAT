@@ -1,55 +1,20 @@
-// Visuals the tutor writes as data: diagrams, figures, worked steps, comparisons and 3D structures
+// Visuals the tutor writes as data: diagrams, figures, worked steps and comparisons
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import dagre from "@dagrejs/dagre";
 import { Eye, EyeOff, RotateCcw, Table2 } from "lucide-react";
+import { Structure } from "./structure";
+import { P, cycle, flow, wrap, type N } from "./graph";
 import { Md } from "./md";
 import { Key, Pattern, nf, shape, ticks, useW } from "./plot";
 import { Seg } from "./kit";
-import { Btn, Loading } from "./ui";
+import { Btn } from "./ui";
 
 // ---------- Diagram ----------
-type N = { id: string; label: string; note?: string; tone?: string; x: number; y: number; w: number; h: number; lines: string[]; notes: string[] };
-const wrap = (s: string, n: number) => { const out: string[] = []; let l = ""; for (const w of s.split(/\s+/)) { if (l && (l + " " + w).length > n) { out.push(l); l = w; } else l = l ? `${l} ${w}` : w; } out.push(l); return out; };
-const size = (n: any): N => { const lines = wrap(n.label, 20), notes = n.note ? wrap(n.note, 26) : []; return { ...n, lines, notes, w: Math.max(72, Math.max(...lines.map((l) => l.length * 7.7), ...notes.map((l) => l.length * 6.3)) + 30), h: lines.length * 18 + notes.length * 15 + 20, x: 0, y: 0 }; };
-const inside = (n: N, x: number, y: number, pad = 5) => Math.abs(x - n.x) < n.w / 2 + pad && Math.abs(y - n.y) < n.h / 2 + pad;
-const P = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
-const smooth = (p: [number, number][]) => { if (p.length < 3) return P(p); let d = `M${p[0][0]} ${p[0][1]}`; for (let i = 1; i < p.length - 1; i++) { const e = i === p.length - 2 ? p[i + 1] : [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2]; d += `Q${p[i][0]} ${p[i][1]} ${e[0]} ${e[1]}`; } return d; };
-
-function flow(nodes: any[], edges: any[], dir: string, room: number) {
-  const run = (rankdir: string) => {
-    const g = new dagre.graphlib.Graph({ multigraph: true }); g.setGraph({ rankdir, nodesep: 26, ranksep: 46, marginx: 10, marginy: 10 }); g.setDefaultEdgeLabel(() => ({}));
-    const ns = nodes.map(size); ns.forEach((n) => g.setNode(n.id, { width: n.w, height: n.h }));
-    edges.forEach((e, i) => g.setEdge(e.from, e.to, e.label ? { width: e.label.length * 6.6 + 12, height: 18, labelpos: "c" } : {}, String(i))); dagre.layout(g);
-    ns.forEach((n) => { const q = g.node(n.id); n.x = q.x; n.y = q.y; }); const G = g.graph() as any;
-    return { ns, W: G.width, H: G.height, es: edges.map((e, i) => { const q = g.edge(e.from, e.to, String(i)) as any; return { ...e, d: smooth(q.points.map((p: any) => [p.x, p.y])), lx: q.x, ly: q.y }; }) };
-  };
-  const r = run(dir === "down" ? "TB" : "LR"); if (dir === "down" || r.W <= Math.min(800, room * 1.2)) return r;
-  const t = run("TB"); return t.W < r.W ? t : r; // Too wide to read here, so run it downward
-}
-function cycle(nodes: any[], edges: any[]) {
-  const all = nodes.map(size), ring = all.filter((n) => n.tone !== "input" && n.tone !== "output"), core = ring.length > 2 ? ring : all, sideN = all.filter((n) => !core.includes(n)), k = core.length;
-  const wide = Math.max(...core.map((n) => n.w)), R = Math.max(110, (k * (wide * 0.62 + 34)) / (2 * Math.PI), wide * 0.75 + 40), rx = R * 1.25;
-  core.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / k; n.x = Math.cos(a) * rx; n.y = Math.sin(a) * R; });
-  const used: Record<string, number> = {};
-  sideN.forEach((n) => { const e = edges.find((x) => x.from === n.id || x.to === n.id), hub = core.find((c) => c.id === e?.from || c.id === e?.to) ?? core[0], a = Math.atan2(hub.y / R, hub.x / rx), m = (used[hub.id] = (used[hub.id] ?? 0) + 1), off = (m % 2 ? 1 : -1) * Math.ceil(m / 2) * 0.24; n.x = Math.cos(a + off) * (rx + hub.w / 2 + n.w / 2 + 44); n.y = Math.sin(a + off) * (R + hub.h / 2 + n.h / 2 + 34); });
-  const es = edges.map((e) => {
-    const a = all.find((n) => n.id === e.from)!, b = all.find((n) => n.id === e.to)!, i = core.indexOf(a), j = core.indexOf(b); let pts: [number, number][] = [];
-    if (i >= 0 && j >= 0 && ((i + 1) % k === j || (j + 1) % k === i)) { const s = (i + 1) % k === j ? 1 : -1, t0 = -Math.PI / 2 + (i * 2 * Math.PI) / k; for (let q = 0; q <= 60; q++) { const t = t0 + (s * (q / 60) * 2 * Math.PI) / k; pts.push([Math.cos(t) * rx, Math.sin(t) * R]); } }
-    else for (let q = 0; q <= 60; q++) pts.push([a.x + ((b.x - a.x) * q) / 60, a.y + ((b.y - a.y) * q) / 60]);
-    pts = pts.filter(([x, y]) => !inside(a, x, y) && !inside(b, x, y)); if (pts.length < 2) pts = [[a.x, a.y], [b.x, b.y]]; const mid = pts[Math.floor(pts.length / 2)]; let [lx, ly] = mid;
-    // Labels go inside the ring, where nothing covers them
-    if (i >= 0 && j >= 0 && e.label) { const c = lx / rx, s = ly / R, w = e.label.length * 6.8; ly = s * (R - 10 - 30 * Math.abs(s)); lx = c * (rx - 12) - (Math.abs(c) < 0.15 ? 0 : (Math.sign(c) * w) / 2); }
-    return { ...e, d: P(pts), lx, ly };
-  });
-  const x0 = Math.min(...all.map((n) => n.x - n.w / 2), ...es.map((e) => e.lx - (e.label?.length ?? 0) * 3.4)) - 12, x1 = Math.max(...all.map((n) => n.x + n.w / 2), ...es.map((e) => e.lx + (e.label?.length ?? 0) * 3.4)) + 12, y0 = Math.min(...all.map((n) => n.y - n.h / 2)) - 12, y1 = Math.max(...all.map((n) => n.y + n.h / 2)) + 12;
-  return { ns: all, es, W: x1 - x0, H: y1 - y0, x0, y0 };
-}
 function Diagram({ p }: any) {
   const [hide, setHide] = useState(!!p.hide), [seen, setSeen] = useState<Set<string>>(new Set()), id = useId().replace(/:/g, ""), box = useRef<HTMLDivElement>(null), room = useW(box);
   const g: any = useMemo(() => (p.layout === "cycle" ? cycle(p.nodes, p.edges ?? []) : flow(p.nodes, p.edges ?? [], p.direction, room)), [p, room]);
   const covered = (k: string) => hide && !seen.has(k), show = (k: string) => hide && setSeen(new Set(seen).add(k)), left = g.ns.filter((n: N) => covered(n.id)).length;
   return <div className="dia"><div className="tools"><button type="button" className="chip" aria-pressed={hide} onClick={() => { setHide(!hide); setSeen(new Set()); }}>{hide ? <Eye size={14} /> : <EyeOff size={14} />}{hide ? "Show labels" : "Hide labels"}</button>{hide && <span className="dim">{left ? `Say each one, then click to check. ${left} left` : "All checked"}</span>}</div>
-    <div className="dia-box" ref={box}><svg viewBox={`${g.x0 ?? 0} ${g.y0 ?? 0} ${g.W} ${g.H}`} style={{ width: g.W, minWidth: Math.min(g.W, Math.max(290, g.W * 0.7)) }} role="img" aria-label={`Diagram: ${p.nodes.map((n: any) => n.label).join(", ")}`}>
+    <div className="dia-box" ref={box}><svg viewBox={`${g.x0} ${g.y0} ${g.W} ${g.H}`} style={{ width: g.W, minWidth: Math.min(g.W, Math.max(290, g.W * 0.5)) }} role="img" aria-label={`Diagram: ${p.nodes.map((n: any) => n.label).join(", ")}`}>
       <defs><marker id={`a${id}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 .8 7 4 0 7.2z" className="tip" /></marker><marker id={`b${id}`} viewBox="0 0 4 12" refX="2" refY="6" markerWidth="4" markerHeight="12" orient="auto"><path d="M2 0V12" className="blunt" /></marker></defs>
       {g.es.map((e: any, i: number) => <path key={i} d={e.d} className={`edge ${e.kind === "inhibits" ? "inh" : ""}`} markerEnd={`url(#${e.kind === "inhibits" ? "b" : "a"}${id})`} />)}
       {g.es.map((e: any, i: number) => e.label && <g key={i} className="elab" onClick={() => show(`e${i}`)}>{covered(`e${i}`) ? <rect x={e.lx - e.label.length * 3.3} y={e.ly - 8} width={e.label.length * 6.6} height={16} rx={4} className="cover" /> : <text x={e.lx} y={e.ly + 4} textAnchor="middle">{e.label}</text>}</g>)}
@@ -97,25 +62,4 @@ function Compare({ p }: any) {
     <div className="table-wrap"><table className="cmp"><thead><tr><th />{p.columns.map((c: string, i: number) => <th key={i}><Md>{c}</Md></th>)}</tr></thead><tbody>{p.rows.map((r: any, i: number) => <tr key={i}><th><Md>{r.label}</Md></th>{r.cells.map((c: string, j: number) => { const k = `${i}.${j}`; return <td key={j}>{hide && !seen.has(k) ? <button type="button" className="cover" aria-label={`Reveal ${p.columns[j]}, ${r.label}`} onClick={() => setSeen(new Set(seen).add(k))} /> : <Md>{c}</Md>}</td>; })}</tr>)}</tbody></table></div></div>;
 }
 
-// ---------- 3D structures ----------
-export const STRUCTURES: Record<string, { name: string; pdb: string; cat: string; look: string; color?: string }> = {
-  hemoglobin: { name: "Deoxyhemoglobin", pdb: "2HHB", cat: "3B", look: "Four chains, each holding one heme. Oxygen at one heme shifts the others." }, myoglobin: { name: "Myoglobin", pdb: "1MBO", cat: "1A", look: "One chain and one heme, so no cooperativity.", color: "rainbow" },
-  insulin: { name: "Insulin", pdb: "4INS", cat: "3A", look: "Two short chains joined by disulfide bonds, shown here as two molecules." }, antibody: { name: "IgG antibody", pdb: "1IGT", cat: "3B", look: "Two heavy and two light chains. The tips of the Y bind antigen." },
-  chymotrypsin: { name: "Chymotrypsin", pdb: "4CHA", cat: "1A", look: "A serine protease made mostly of β strands.", color: "secondary" }, lysozyme: { name: "Lysozyme", pdb: "1LYZ", cat: "1A", look: "Helices and sheets in one small enzyme.", color: "secondary" },
-  beta2_receptor: { name: "β2-adrenergic receptor", pdb: "2RH1", cat: "2A", look: "Seven helices cross the membrane, the mark of a GPCR. A fused lysozyme used to grow the crystal sits at one end.", color: "rainbow" }, potassium_channel: { name: "Potassium channel", pdb: "1BL8", cat: "2A", look: "Four chains form one pore. Potassium ions sit in the filter." },
-  aquaporin: { name: "Aquaporin-1", pdb: "1J4N", cat: "2A", look: "Helices surround a channel that passes water but not ions.", color: "rainbow" }, collagen: { name: "Collagen-like peptide", pdb: "1CAG", cat: "1A", look: "Three chains wind together. Glycine fits at every third position." },
-  dna: { name: "B-DNA", pdb: "1BNA", cat: "1B", look: "Two antiparallel strands. Compare the wide major groove with the narrow minor groove." }, nucleosome: { name: "Nucleosome", pdb: "1AOI", cat: "1B", look: "DNA wraps around eight histones." }, hiv_protease: { name: "HIV protease", pdb: "1HVR", cat: "2B", look: "Two matching chains hold an inhibitor between them." },
-};
-function Structure({ p }: any) {
-  const box = useRef<HTMLDivElement>(null), v = useRef<any>(null), info = STRUCTURES[p.structure], [color, setColor] = useState(p.color ?? info?.color ?? "chain"), [st, setSt] = useState("loading"), [spin, setSpin] = useState(false);
-  useEffect(() => { let live = true, ro: ResizeObserver | null = null; (async () => { try { const [m, r] = await Promise.all([import("3dmol/build/3Dmol.es6-min.js") as any, fetch(`/structures/${p.structure}.pdb`)]); if (!r.ok) throw 0; const pdb = await r.text(); if (!live || !box.current) return; const lib = m.createViewer ? m : m.default; v.current = lib.createViewer(box.current, { backgroundAlpha: 0, antialias: true }); v.current.addModel(pdb, "pdb"); v.current.zoomTo(); setSt("ok"); ro = new ResizeObserver(() => v.current?.resize()); ro.observe(box.current); } catch { live && setSt("bad"); } })(); return () => { live = false; ro?.disconnect(); v.current?.spin(false); v.current?.removeAllModels?.(); v.current = null; }; }, [p.structure]);
-  useEffect(() => { const w = v.current; if (st !== "ok" || !w) return; const pal = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#8a7be0", "#5aa845", "#b0683a", "#4aa7b5", "#a9a9b3"], ch = [...new Set(w.getModel().selectedAtoms({}).map((a: any) => a.chain))] as string[];
-    const f = color === "chain" ? { colorfunc: (a: any) => pal[ch.indexOf(a.chain) % pal.length] } : color === "secondary" ? { colorfunc: (a: any) => (a.ss === "h" ? "#e76624" : a.ss === "s" ? "#338ced" : "#a9a9b3") } : { color: "spectrum" };
-    w.setStyle({}, { cartoon: { ...f, arrows: true } }); w.setStyle({ hetflag: true }, { stick: { radius: 0.22, colorscheme: "default" } }); w.setStyle({ hetflag: true, elem: ["K", "ZN", "MN"] }, { sphere: { radius: 1.1 } }); w.setStyle({ resn: ["SO4", "BNG", "12P", "CLR", "GLC", "ACY", "PO4", "MN"] }, {}); w.setStyle({ resn: "HYP" }, { cartoon: f }); if (p.structure === "dna" || p.structure === "collagen") w.addStyle({}, { stick: { radius: 0.12, ...f } }); w.addStyle({ resn: "CYS", atom: ["CB", "SG"] }, ["insulin", "lysozyme"].includes(p.structure) ? { stick: { radius: 0.25, color: "#d8b400" } } : {}); w.render(); }, [st, color]);
-  useEffect(() => { v.current?.spin(spin ? "y" : false, 0.6); }, [spin, st]);
-  if (!info) return <p className="err">Unknown structure.</p>;
-  return <div className="mol"><div className="mol-box" ref={box}>{st === "loading" && <Loading />}{st === "bad" && <p className="dim">This structure could not be drawn on this computer.</p>}</div>
-    <div className="tools"><Seg label="Color" value={color} set={setColor} opts={[["chain", "By chain"], ["secondary", "Helix and sheet"], ["rainbow", "Start to end"]]} /><button type="button" className="chip" aria-pressed={spin} onClick={() => setSpin(!spin)}>Spin</button><button type="button" className="chip" onClick={() => { v.current?.zoomTo(); v.current?.render(); }}>Reset view</button></div>
-    {color === "secondary" && <div className="legend"><span><i className="c2" />Helix</span><span><i className="c1" />Sheet</span><span><i style={{ background: "#a9a9b3" }} />Loop</span></div>}<p className="cap">{p.focus || info.look} Drag to turn, scroll to zoom. <span>Structure: PDB {info.pdb}.</span></p></div>;
-}
 export const BLOCKS: Record<string, { title: string; cat: string; C: any; hidden?: boolean }> = { diagram: { title: "Diagram", cat: "", C: Diagram, hidden: true }, figure: { title: "Figure", cat: "", C: Figure, hidden: true }, steps: { title: "Worked problem", cat: "", C: Steps, hidden: true }, compare: { title: "Comparison", cat: "", C: Compare, hidden: true }, structure: { title: "3D structure", cat: "", C: Structure, hidden: true } };

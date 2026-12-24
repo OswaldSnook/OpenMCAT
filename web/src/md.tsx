@@ -51,7 +51,7 @@ const COMPONENTS: any = {
   a: ({ href, children }: any) => href?.startsWith("/") ? <a href={href} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(href); }}>{children}</a> : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
   img: ({ src, alt }: any) => (src ? <img src={src} alt={alt ?? ""} loading="lazy" /> : null),
   table: ({ children }: any) => <Table>{children}</Table>,
-  pre: ({ children }: any) => { const c = children?.props, lang = /language-([\w-]+)/.exec(c?.className ?? "")?.[1]; return lang === "smiles" ? <Smiles code={String(c.children)} /> : <div className="code"><header>{lang ?? "text"}<CopyBtn get={() => text(c?.children)} /></header><pre>{children}</pre></div>; },
+  pre: ({ children }: any) => { const c = children?.props, lang = /language-([\w-]+)/.exec(c?.className ?? "")?.[1]; return lang === "smiles" ? <><Smiles code={String(c.children)} /><button type="button" className="chip in3d" onClick={() => go(`/model/structure?smiles=${encodeURIComponent(String(c.children).trim())}&title=${encodeURIComponent("Molecule in 3D")}`)}>See in 3D</button></> : <div className="code"><header>{lang ?? "text"}<CopyBtn get={() => text(c?.children)} /></header><pre>{children}</pre></div>; },
 };
 const GFM = [remarkGfm], BOTH = [remarkGfm, remarkMath], OPT = { throwOnError: false, strict: false };
 const Piece = memo(({ s, k }: { s: string; k: any }) => { const m = k && s.includes("$"); return <Markdown remarkPlugins={m ? BOTH : GFM} rehypePlugins={m ? [[k, OPT]] : undefined} components={COMPONENTS}>{s}</Markdown>; });

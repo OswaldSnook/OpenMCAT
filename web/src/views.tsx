@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Camera, ChevronRight, Download, FileSpreadsheet, Pencil, Plus, Shapes, Smartphone, Trash2, Undo2, Upload } from "lucide-react";
 import { api, ask, attempt, go, toast, upload, useApi, useEvents, type State } from "./api";
 import { Cloze, Md, Smiles } from "./md";
-import { STRUCTURES } from "./blocks";
+import { STRUCTURES } from "./structure";
 import { Anki, Sheets, UWorld } from "./connect";
 import { Quiz } from "./quiz";
 import { MODELS } from "./models";
@@ -11,14 +11,14 @@ import { excerpt } from "./plain";
 import { Btn, Dialog, Empty, Err, IconBtn, KeptNote, Loading, Page, Sure, Switch, Topic, TopicOptions, ago, pickFiles, plural } from "./ui";
 
 // ---------- Library ----------
+const LibRow = ({ r }: any) => <a href={`/library/${r.id}`} className="lib-row" onClick={(e) => { if (e.metaKey) return; e.preventDefault(); go(`/library/${r.id}`); }}><span>{r.title}{r.snippet && <small>{excerpt(r.snippet)}</small>}</span><em>{r.book}</em></a>;
 export function Library({ s }: { s: State }) {
   const [q, setQ] = useState(""), [dq, setDq] = useState(""), { data, error, reload } = useApi<any[]>("/library"), { data: hits } = useApi<any[]>(dq ? `/library/search?q=${encodeURIComponent(dq)}` : null);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 200); return () => clearTimeout(t); }, [q]);
-  const Row = ({ r }: any) => <a href={`/library/${r.id}`} className="lib-row" onClick={(e) => { if (e.metaKey) return; e.preventDefault(); go(`/library/${r.id}`); }}><span>{r.title}{r.snippet && <small>{excerpt(r.snippet)}</small>}</span><em>{r.book}</em></a>;
   return <Page title="Library"><input className="search" type="search" placeholder="Search textbooks and articles" aria-label="Search the library" value={q} onChange={(e) => setQ(e.target.value)} />
     {error && <Err retry={reload}>{error}</Err>}
-    {dq ? (hits ? (hits.length ? hits.map((h) => <Row key={h.id} r={h} />) : <Empty>Nothing found for “{dq}”.</Empty>) : <Loading />) : <>
-      {!data ? <Loading /> : !data.length ? <Empty>The library is empty. Run <code>bun run import</code> in the OpenMCAT folder.</Empty> : s.sections.filter((x) => x.id !== "CARS").map((x) => <section key={x.id} className="lib-sec"><h2><i className={`dot s-${x.id}`} />{x.name}</h2>{s.categories.filter((c) => c.section === x.id).map((c) => { const rows = data.filter((r) => r.category === c.id); return <details key={c.id}><summary><ChevronRight size={16} /><b>{c.id}</b>{c.title}<em>{rows.length}</em></summary>{rows.sort((a, b) => (a.source > b.source ? -1 : 1)).map((r) => <Row key={r.id} r={r} />)}</details>; })}</section>)}</>}
+    {dq ? (hits ? (hits.length ? hits.map((h) => <LibRow key={h.id} r={h} />) : <Empty>Nothing found for “{dq}”.</Empty>) : <Loading />) : <>
+      {!data ? <Loading /> : !data.length ? <Empty>The library is empty. Run <code>bun run import</code> in the OpenMCAT folder.</Empty> : s.sections.filter((x) => x.id !== "CARS").map((x) => <section key={x.id} className="lib-sec"><h2><i className={`dot s-${x.id}`} />{x.name}</h2>{s.categories.filter((c) => c.section === x.id).map((c) => { const rows = data.filter((r) => r.category === c.id); return <details key={c.id}><summary><ChevronRight size={16} /><b>{c.id}</b>{c.title}<em>{rows.length}</em></summary>{rows.sort((a, b) => (a.source > b.source ? -1 : 1)).map((r) => <LibRow key={r.id} r={r} />)}</details>; })}</section>)}</>}
     <p className="credit">Textbooks: OpenStax, Rice University, CC BY-NC-SA 4.0, free at openstax.org. Articles: Wikipedia contributors, CC BY-SA 4.0. Topic codes follow the AAMC outline, <a href="https://students-residents.aamc.org/prepare-mcat-exam/whats-mcat-exam" target="_blank" rel="noreferrer">What’s on the MCAT Exam</a>. OpenMCAT is not affiliated with the AAMC.</p></Page>;
 }
 export function ReferencePage() {
@@ -158,12 +158,16 @@ const T: Record<string, string> = {
   peptide_charge: "M2 5H12C18 5 18 13 26 13H34C42 13 42 27 48 27H58", gel: "M8 6H16M8 13H16M8 24H16M26 9H34M44 20H52", punnett: "M16 3H44V29H16ZM30 3V29M16 16H44", pressure_volume_loop: "M16 28V10Q30 0 44 8V26Q30 31 16 28", circuit: "M6 16V5H22L25 1 29 9 33 1 37 9 40 5H54V27H6V20M2 16H10M4 20H8", galvanic_cell: "M5 12V29H23V12M37 12V29H55V12M14 22V4H46V22M20 18Q30 4 40 18", standing_wave: "M2 16Q16 -8 30 16T58 16M2 16Q16 40 30 16T58 16", doppler: "M46 16A6 6 0 1 0 34 16 6 6 0 1 0 46 16M50 16A13 13 0 1 0 24 16 13 13 0 0 0 50 16M12 6V26M6 8V24", gas_particles: "M10 4V29H50V4M10 12H50M18 20H19M28 25H29M38 19H39M44 25H45", buoyancy: "M2 16H20M40 16H58M20 6H40V24H20Z", heating_curve: "M2 29 10 22H22L32 9H52L58 3",
   signal_detection: "M2 29C14 29 14 6 22 6S30 29 42 29M18 29C30 29 30 6 38 6S46 29 58 29", reinforcement: "M2 30 20 4M8 30 38 4M16 30Q34 30 56 6", demographic_transition: "M2 5H16C30 5 34 26 58 27M2 6H10C18 6 22 26 58 28", distribution: "M2 29C20 29 20 4 30 4S40 29 58 29",
 };
+const Tile = ({ s, name, cat, to, k }: { s: State; name: string; cat: string; to: string; k?: string }) => <button type="button" onClick={() => go(to)}><svg viewBox="0 0 60 32" aria-hidden="true" className={`thumb t-${s.categories.find((c) => c.id === cat)?.section ?? "BB"}`}>{!k ? <><path d="M10 22 24 10 40 20 52 8" /><circle cx="10" cy="22" r="5" /><circle cx="24" cy="10" r="4" /><circle cx="40" cy="20" r="5.5" /><circle cx="52" cy="8" r="4" /></> : <path d={T[k]} />}</svg><span><b>{name}</b><small>{s.categories.find((c) => c.id === cat)?.title}</small></span></button>;
+function Look() {
+  const [q, setQ] = useState(""), open = (n: string) => n.trim() && go(`/model/structure?name=${encodeURIComponent(n.trim())}&title=${encodeURIComponent(n.trim())}`);
+  return <form className="look" onSubmit={(e) => { e.preventDefault(); open(q); }}><input type="search" aria-label="Molecule or protein" placeholder="Any molecule or protein, such as Desoxyn or 4M48" maxLength={200} value={q} onChange={(e) => setQ(e.target.value)} /><Btn kind="primary" type="submit" disabled={!q.trim()}>Show in 3D</Btn><span className="dim small">Looked up on PubChem and the Protein Data Bank. Only the name is sent.</span></form>;
+}
 export function Visuals({ s }: { s: State }) {
   const { data, error, reload } = useApi("/visuals", ["visual"]), cats = Object.entries(MODELS).filter(([k, m]) => k !== "plot" && !(m as any).hidden), sec = (id: string) => s.categories.find((c) => c.id === id)?.section ?? "BB";
-  const Tile = ({ name, cat, to, k }: { name: string; cat: string; to: string; k?: string }) => <button type="button" onClick={() => go(to)}><svg viewBox="0 0 60 32" aria-hidden="true" className={`thumb t-${sec(cat)}`}>{!k ? <><path d="M10 22 24 10 40 20 52 8" /><circle cx="10" cy="22" r="5" /><circle cx="24" cy="10" r="4" /><circle cx="40" cy="20" r="5.5" /><circle cx="52" cy="8" r="4" /></> : <path d={T[k]} />}</svg><span><b>{name}</b><small>{s.categories.find((c) => c.id === cat)?.title}</small></span></button>;
   return <Page wide title="Visuals" actions={<Btn kind="primary" onClick={() => ask("Make an animation that shows ")}><Plus size={14} />New animation</Btn>}>{error && <Err retry={reload}>{error}</Err>}
     {data?.mine.length > 0 && <><h2 className="sec">Made in your sessions</h2><ul className="made">{data.mine.map((v: any) => <li key={v.id}><button type="button" onClick={() => go(`/visual/${v.id}`)}><Shapes size={14} /><span>{v.title}</span><em>{v.kind === "interactive" ? (MODELS[v.spec.model]?.title ?? "Visual") : v.status === "ready" ? "Animation" : v.status === "rendering" ? "Rendering…" : "Did not render"}</em></button><IconBtn className="sm" label={`Delete ${v.title}`} onClick={async () => { if (!confirm(`Delete “${v.title}”? It also disappears from its session.`)) return; await attempt(() => api(`/visuals/${v.id}`, "DELETE")); reload(); }}><Trash2 size={13} /></IconBtn></li>)}</ul></>}
-    {s.sections.filter((x) => x.id !== "CARS").map((x) => <section key={x.id}><h2 className="sec"><i className={`dot s-${x.id}`} />{x.short}</h2><div className="tiles">{cats.filter(([, m]) => sec(m.cat) === x.id).map(([k, m]) => <Tile key={k} k={k} name={m.title} cat={m.cat} to={`/model/${k}`} />)}</div></section>)}
-    <h2 className="sec">3D structures</h2><div className="tiles">{Object.entries(STRUCTURES).map(([k, m]) => <Tile key={k} name={m.name} cat={m.cat} to={`/model/structure?structure=${k}&title=${encodeURIComponent(m.name)}`} />)}</div>
+    {s.sections.filter((x) => x.id !== "CARS").map((x) => <section key={x.id}><h2 className="sec"><i className={`dot s-${x.id}`} />{x.short}</h2><div className="tiles">{cats.filter(([, m]) => sec(m.cat) === x.id).map(([k, m]) => <Tile key={k} s={s} k={k} name={m.title} cat={m.cat} to={`/model/${k}`} />)}</div></section>)}
+    <h2 className="sec">3D structures</h2><Look /><div className="tiles">{Object.entries(STRUCTURES).map(([k, m]) => <Tile key={k} s={s} name={m.name} cat={m.cat} to={`/model/structure?structure=${k}&title=${encodeURIComponent(m.name)}`} />)}</div>
     <h2 className="sec">Animations</h2><div className="vids">{data?.gallery.map((g: any) => <figure key={g.id}>{g.file ? <Film src={g.file} /> : <div className="rendering">Not rendered yet</div>}<figcaption><b>{g.title}</b><span>{g.about}</span></figcaption></figure>)}</div></Page>;
 }
